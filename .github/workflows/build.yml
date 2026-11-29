@@ -34,15 +34,13 @@ jobs:
 
       - name: Install tools
         run: |
-          sed -i 's/Components: main/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || true
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y ccache build-essential bc bison flex libssl-dev \
             libelf-dev device-tree-compiler cpio kmod git curl bzip2 python3 gh ca-certificates \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross clang lld \
             libarchive-tools qemu-user-static binfmt-support zip lz4 file
-          apt-get install -y busybox-source
-          tar -xf $(find /usr/src -name "busybox-*.tar.*" | head -n1) -C /tmp
-          mv /tmp/busybox-* /tmp/busybox-1.36.1
+          (cd /tmp && apt-get source busybox && mv busybox-* busybox-1.36.1)
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
           sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/CONFIG_TC=y/# CONFIG_TC is not set/' /tmp/busybox-1.36.1/.config
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" busybox
