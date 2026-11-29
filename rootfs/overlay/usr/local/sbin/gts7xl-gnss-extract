@@ -109,6 +109,27 @@ def take_runtime(src, root):
             copy(src + '/lib64/bionic/' + f, a + '/lib64/bionic/' + f)
 
 
+def tethering_apex(fb, system, root):
+    pkg = system + "/system/apex/com.google.android.tethering_compressed.apex"
+    if not os.path.exists(pkg):
+        return
+    with tempfile.TemporaryDirectory(prefix="gts7xl-apex-") as t:
+        with zipfile.ZipFile(pkg) as z:
+            apex_path = z.extract("original_apex", t)
+        with zipfile.ZipFile(apex_path) as z:
+            img = z.extract("apex_payload.img", t)
+        dev = fb.run("losetup", "--find", "--show", "--read-only", img).strip()
+        try:
+            with fb.Ro(dev, None, "ro") as m:
+                lib_dir = m + "/lib64"
+                if os.path.isdir(lib_dir):
+                    for fn in os.listdir(lib_dir):
+                        if os.path.isfile(lib_dir + "/" + fn):
+                            copy(lib_dir + "/" + fn, root + "/system/lib64/" + fn)
+        finally:
+            fb.run("losetup", "--detach", dev)
+
+
 def find_lib(name, root, system, vendor):
     for base, rel in ((root, r) for r in ROOTS):
         if os.path.exists(os.path.join(base, rel, name)):
@@ -141,9 +162,14 @@ def build(fb, root):
         for f in os.listdir(vendor + '/etc/gnss'):
             copy(vendor + '/etc/gnss/' + f, root + '/vendor/etc/gnss/' + f)
         runtime_apex(fb, system, root)
+        tethering_apex(fb, system, root)
         # Our stand-in comes first, so the real libhardware_legacy is never needed
         copy(OURS + '/libhardware_legacy.so', root + '/system/lib64/libhardware_legacy.so')
-        todo = [root + '/vendor/bin/hw/gpsd', root + '/vendor/lib64/hw/gps.default.so']
+        todo = [
+            root + '/vendor/bin/hw/gpsd',
+            root + '/vendor/lib64/hw/gps.default.so',
+            root + '/system/lib64/libcom.android.tethering.connectivity_native.so',
+        ]
         while todo:
             for n in needed(todo.pop()):
                 hit = find_lib(n, root, system, vendor)

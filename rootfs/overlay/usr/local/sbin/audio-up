@@ -26,7 +26,7 @@ amixer -q -c 0 cset name="VA_DEC0 Volume" 108
 amixer -q -c 0 cset name="MultiMedia2 Mixer VA_CODEC_DMA_TX_0" 1
 
 # Offer the speakers to the desktop's PulseAudio once it is running
-for i in $(seq 1 60); do P=$(pgrep -o -x pulseaudio); [ -n "$P" ] && break; sleep 2; done
+for i in $(seq 1 60); do P=$(pgrep -o -x pipewire-pulse); [ -n "$P" ] && break; sleep 2; done
 [ -n "$P" ] || exit 0
 U=$(ps -o user= -p $P | tr -d ' ')
 sleep 3
@@ -42,7 +42,7 @@ want() { # kind name module args...
 	done
 	echo "audio-up: no $n" > /dev/kmsg
 }
-want sinks speakers module-alsa-sink device=hw:0,0 sink_name=speakers sink_properties=device.description=Speakers rate=48000 format=s16le channels=4 channel_map=front-left,front-right,rear-left,rear-right tsched=0
+want sinks speakers module-alsa-sink device=hw:0,0 sink_name=speakers sink_properties=device.description=Speakers rate=48000 format=s16le channels=4 channel_map=front-left,front-right,rear-left,rear-right
 pa set-sink-volume speakers 30%
 want sinks limited module-ladspa-sink sink_name=limited sink_master=speakers plugin=fast_lookahead_limiter_1913 label=fastLookaheadLimiter control=0,-6,0.025 channels=4 channel_map=front-left,front-right,rear-left,rear-right sink_properties=device.description=Limited
 pa set-default-sink limited
@@ -56,7 +56,7 @@ while kill -0 $P 2>/dev/null; do
 	S=$(cat /sys/class/drm/card*-DP-1/status 2>/dev/null | head -n1)
 	if [ "$S" = connected ] && [ -z "$M" ]; then
 		sleep 3
-		M=$(pa load-module module-alsa-sink device=hw:0,2 sink_name=hdmi sink_properties=device.description=HDMI rate=48000 format=s16le channels=2 tsched=0)
+		M=$(pa load-module module-alsa-sink device=hw:0,2 sink_name=hdmi sink_properties=device.description=HDMI rate=48000 format=s16le channels=2)
 		# Full scale: the TV has its own volume
 		pa set-sink-volume hdmi 100%
 	elif [ "$S" != connected ] && [ -n "$M" ]; then
@@ -65,3 +65,4 @@ while kill -0 $P 2>/dev/null; do
 	fi
 	sleep 2
 done
+
