@@ -40,7 +40,7 @@ jobs:
             libelf-dev device-tree-compiler cpio kmod git curl bzip2 python3 gh ca-certificates \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross clang lld \
             libarchive-tools qemu-user-static binfmt-support zip lz4 file
-          (cd /tmp && apt-get source busybox && mv busybox-* busybox-1.36.1)
+          (cd /tmp && apt-get source busybox )
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
           sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/CONFIG_TC=y/# CONFIG_TC is not set/' /tmp/busybox-1.36.1/.config
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" busybox
