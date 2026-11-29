@@ -39,10 +39,9 @@ jobs:
             libelf-dev device-tree-compiler cpio kmod git curl bzip2 python3 gh ca-certificates \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross clang lld \
             libarchive-tools qemu-user-static binfmt-support zip lz4 file
-          BB1="busybox"
-          BB2=".net/downloads/busybox-1.36.1.tar.bz2"
-          curl -fsSL "https://${BB1}${BB2}" -o /tmp/bb.tar.bz2
-          tar -xjf /tmp/bb.tar.bz2 -C /tmp
+          curl -fsSL --retry 5 "https://github.com" -o /tmp/bb.tar.gz
+          tar -xzf /tmp/bb.tar.gz -C /tmp
+          mv /tmp/busybox-1_36_1 /tmp/busybox-1.36.1
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
           sed -i 's/# CONFIG_STATIC is not set/CONFIG_STATIC=y/; s/CONFIG_TC=y/# CONFIG_TC is not set/' /tmp/busybox-1.36.1/.config
           make -C /tmp/busybox-1.36.1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" busybox
