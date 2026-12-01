@@ -1,0 +1,12 @@
+[Unit]
+Description=Galaxy Tab S7+ Audio Stack
+After=gts7xl-hw.service
+Wants=gts7xl-hw.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/audio-up
+
+[Install]
+WantedBy=multi-user.target

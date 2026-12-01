@@ -81,13 +81,55 @@ systemctl mask alsa-restore alsa-state
 # /etc/resolv.conf points at systemd-resolved, and NetworkManager feeds it
 systemctl enable systemd-resolved
 systemctl enable NetworkManager "$DM" bluetooth systemd-timesyncd \
-  gts7xl-firstboot gts7xl-hw gts7xl-bt-addr gts7xl-charge-control gts7xl-charge-log gts7xl-early-log gts7xl-spen gts7xl-webcam gts7xl-gnss gts7xl-power gts7xl-cover-touch gts7xl-rtc-offset gts7xl-rtc-offset-save.path tuned tuned-ppd \
+  gts7xl-firstboot gts7xl-hw gts7xl-audio gts7xl-bt-addr gts7xl-charge-control gts7xl-charge-log gts7xl-early-log gts7xl-spen gts7xl-webcam gts7xl-gnss gts7xl-power gts7xl-cover-touch gts7xl-rtc-offset gts7xl-rtc-offset-save.path tuned tuned-ppd \
   $([ -e /etc/systemd/system/gts7xl-sensord-setup.service ] && echo gts7xl-sensord-setup)
-systemctl --global enable gts7xl-audio-sleep
+systemctl --global enable gts7xl-audio-sleep usb-audio-autoswitch
 systemctl set-default graphical.target
 mkdir -p /etc/wireplumber/wireplumber.conf.d
+cat > /etc/wireplumber/wireplumber.conf.d/99-fast-boot.conf <<'EOF'
+wireplumber.profiles = {
+  main = {
+    monitor.libcamera = disabled
+    monitor.v4l2 = disabled
+    policy.telephony = disabled
+  }
+}
+EOF
 cat > /etc/wireplumber/wireplumber.conf.d/50-disable-suspend.conf <<'EOF'
 monitor.alsa.rules = [
+  {
+    matches = [
+      { device.name = "alsa_card.platform-sound" }
+    ]
+    actions = {
+      update-props = {
+        device.disabled = true
+      }
+    }
+  }
+  {
+    matches = [
+      { device.name = "~alsa_card.usb-.*" }
+    ]
+    actions = {
+      update-props = {
+        api.acp.auto-profile = false
+        api.acp.auto-port = false
+      }
+    }
+  }
+  {
+    matches = [
+      { node.name = "~alsa_output.usb-.*" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 3000
+        priority.driver = 3000
+        session.suspend-timeout-seconds = 0
+      }
+    }
+  }
   {
     matches = [
       { node.name = "~alsa_output.*" }
@@ -100,7 +142,47 @@ monitor.alsa.rules = [
     }
   }
 ]
-EOFsed -i 's/^#\?AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
+
+node.rules = [
+  {
+    matches = [
+      { node.name = "speakers" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 50
+        priority.driver = 50
+        node.virtual = true
+      }
+    }
+  }
+  {
+    matches = [
+      { node.name = "limited" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 100
+        priority.driver = 100
+        node.virtual = true
+      }
+    }
+  }
+  {
+    matches = [
+      { node.name = "~alsa_output.usb-.*" }
+    ]
+    actions = {
+      update-props = {
+        priority.session = 3000
+        priority.driver = 3000
+        node.pause-on-idle = false
+      }
+    }
+  }
+]
+EOF
+sed -i 's/^#\?AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
 mkdir -p /etc/udev/rules.d; ln -sf /dev/null /etc/udev/rules.d/90-alsa-restore.rules
 cp -a /etc/skel/.local "/home/$NEW_USER/"
 chown -R "$NEW_USER:$NEW_USER" "/home/$NEW_USER"

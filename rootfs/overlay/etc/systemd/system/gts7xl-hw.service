@@ -7,6 +7,5 @@ Before=display-manager.service NetworkManager.service
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/gts7xl-hw
-ExecStartPost=/bin/sh -c '/usr/local/sbin/audio-up >/var/log/audio-up.log 2>&1 &'
 [Install]
 WantedBy=sysinit.target
