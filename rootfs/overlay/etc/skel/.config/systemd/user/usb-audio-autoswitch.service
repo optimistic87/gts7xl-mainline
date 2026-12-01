@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-switch default audio sink to USB DAC on plug
+After=pipewire-pulse.service
+Wants=pipewire-pulse.service
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+ExecStart=/bin/sh -c 'pactl subscribe | while read -r line; do case "$line" in *"Event '\''new'\'' on sink"*|*"Event '\''change'\'' on sink"*) USB=$(pactl list short sinks | awk "/alsa_output\\.usb-/ {print \$2; exit}"); if [ -n "$USB" ] && [ "$(pactl get-default-sink)" != "$USB" ]; then sleep 0.6; pactl set-default-sink "$USB"; fi ;; *"Event '\''remove'\'' on sink"*) USB=$(pactl list short sinks | awk "/alsa_output\\.usb-/ {print \$2; exit}"); [ -z "$USB" ] && pactl set-default-sink limited ;; esac; done'
+
+[Install]
+WantedBy=default.target
