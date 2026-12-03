@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Переключить микрофон
+Name[en]=Switch Microphone
+Comment=Переключение между DMIC1 и DMIC3
+Comment[en]=Switch between DMIC1 and DMIC3 microphones
+Exec=/usr/local/bin/gts7xl-mic-switch
+Icon=audio-input-microphone
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Utility;
