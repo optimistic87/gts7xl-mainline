@@ -1,0 +1,6 @@
+{
+  "uuid": "flashlight@gts7xl",
+  "name": "Flashlight",
+  "description": "Quick Settings toggle for the rear LED",
+  "shell-version": ["47", "48", "49", "50", "51"]
+}

@@ -10,4 +10,4 @@ scaling-factor=uint32 2
 [org/gnome/desktop/peripherals/touchpad]
 send-events='disabled'
 [org/gnome/shell]
-enabled-extensions=['dim@gts7xl']
+enabled-extensions=['dim@gts7xl', 'flashlight@gts7xl']
