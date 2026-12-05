@@ -173,14 +173,37 @@ class Pen:
         if not path or not adapter["Powered"]:
             return
         objects = self.objects()
+        known_addr = self.known()
+
         for dev, ifaces in objects.items():
             props = ifaces.get(DEVICE)
             if not props:
                 continue
-            address = str(props["Address"])
-            if address == self.known() or self.is_pen(props):
+            addr = str(props["Address"])
+            rssi = int(props.get("RSSI", -100))
+            if self.is_pen(props) and known_addr and addr != known_addr and rssi > -55:
+                print("new docked pen detected:", addr, flush=True)
+                self.forget_pen()
                 self.use(dev, props, objects)
                 return
+
+        for dev, ifaces in objects.items():
+            props = ifaces.get(DEVICE)
+            if not props:
+                continue
+            addr = str(props["Address"])
+            if addr == known_addr or (not known_addr and self.is_pen(props)):
+                self.disconnected_ticks = 0 if props["Connected"] else getattr(self, "disconnected_ticks", 0) + 1
+                self.use(dev, props, objects)
+                if not props["Connected"] and self.disconnected_ticks >= 4 and not adapter["Discovering"]:
+                    self.disconnected_ticks = 0
+                    obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
+                    obj.SetDiscoveryFilter({"Transport": "le"})
+                    toggle_charging()
+                    obj.StartDiscovery()
+                    GLib.timeout_add_seconds(5, lambda: obj.StopDiscovery() if adapter["Discovering"] else False)
+                return
+
         if not adapter["Discovering"]:
             obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
             obj.SetDiscoveryFilter({"Transport": "le"})
