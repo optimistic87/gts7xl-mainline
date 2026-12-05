@@ -181,7 +181,7 @@ class Pen:
                 continue
             addr = str(props["Address"])
             rssi = int(props.get("RSSI", -100))
-            if self.is_pen(props) and known_addr and addr != known_addr and rssi > -55:
+            if self.is_pen(props) and known_addr and addr != known_addr :
                 print("new docked pen detected:", addr, flush=True)
                 self.forget_pen()
                 self.use(dev, props, objects)
