@@ -1,0 +1,8 @@
+#!/bin/bash
+if [ -f /var/lib/gts7xl-spen/address ]; then
+    OLD_MAC=$(cat /var/lib/gts7xl-spen/address)
+    bluetoothctl remove "$OLD_MAC" 2>/dev/null
+    rm -f /var/lib/gts7xl-spen/address
+fi
+systemctl restart gts7xl-spen
+notify-send "S Pen" "Привязка сброшена. Примагнитите новый S Pen к задней крышке планшета." 2>/dev/null || true

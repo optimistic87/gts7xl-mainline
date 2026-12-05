@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Pair New S Pen
+Name[ru]=Привязать новый S Pen
+Comment=Forget current S Pen and pair a new one
+Exec=pkexec /usr/local/bin/gts7xl-spen-reset
+Icon=input-tablet
+Terminal=false
+Type=Application
+Categories=Settings;HardwareSettings;

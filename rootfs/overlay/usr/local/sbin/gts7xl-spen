@@ -76,10 +76,10 @@ def do_action(keys, action):
 
 def toggle_charging():
     for node in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge"):
-        for mode in ("0", "1"):
+        for mode in ("0", "1", "2"):
             with open(node, "w") as f:
                 f.write(mode)
-            time.sleep(0.2)
+            time.sleep(0.5)
 
 
 class Agent(dbus.service.Object):
@@ -152,7 +152,7 @@ class Pen:
             msg = e.get_dbus_message()
             print("bluez:", msg, flush=True)
             # The pen forgot the bond (paired elsewhere): drop ours and pair again
-            if "Not Authorized" in msg or "Authentication" in msg:
+            if "Not Authorized" in msg or "Authentication" in msg or "Did not receive a reply" in msg or "Failed" in msg:
                 self.auth_failures = getattr(self, "auth_failures", 0) + 1
                 if self.auth_failures >= 3:
                     self.auth_failures = 0
@@ -197,12 +197,9 @@ class Pen:
             # and refuse the pen's pairing; claim it back first
             self.manager.RequestDefaultAgent(AGENT_PATH)
             if not props["Paired"]:
-                # The pen only authorizes its button service for a bond made in
-                # pairing mode: a charge toggle starts it for the built-in pen,
-                # the S Pen Pro needs its button held
                 toggle_charging()
-                time.sleep(1)
-                device.Pair(timeout=30)
+                time.sleep(0.5)
+                device.Pair(timeout=20)
             device.Connect(timeout=30)
             return
         if not props["ServicesResolved"] or self.char:
