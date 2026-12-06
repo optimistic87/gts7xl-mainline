@@ -130,7 +130,13 @@ jobs:
           cp module-repo/linux-gts7xl-*.pkg.tar.gz artifact/
           (cd artifact && sha256sum boot.img modules.tar.gz linux-gts7xl-*.pkg.tar.gz > SHA256SUMS)
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gts7xlwifi-boot
+          path: artifact/*
+
       - name: Publish the RAM installer
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -144,6 +150,7 @@ jobs:
           gh release upload Installer installer.json --clobber
 
       - name: Publish the module repo
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
