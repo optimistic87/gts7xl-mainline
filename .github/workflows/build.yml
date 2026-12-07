@@ -159,11 +159,6 @@ jobs:
               --notes "pacman repo for optional kernel modules. See README."
           gh release upload modules module-repo/* --clobber
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gts7xlwifi-boot
-          path: artifact
-          retention-days: 90
 
   image:
     needs: build
