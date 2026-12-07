@@ -179,7 +179,7 @@ jobs:
           mkdir -p /cache/apt/partial
           echo 'Dir::Cache::archives "/cache/apt";' > /etc/apt/apt.conf.d/90cache
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y libarchive-tools lz4 zip curl gh \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y libarchive-tools lz4 zip curl gh qemu-user-static binfmt-support \
             python3 ca-certificates xz-utils make clang lld
 
       - name: Build the GNSS helpers
@@ -192,6 +192,7 @@ jobs:
 
       - name: Build the root filesystem
         run: |
+          update-binfmts --enable qemu-aarch64 || true
           # Downloaded again only when the server's copy is newer
           T=/cache/alarm/ArchLinuxARM-aarch64-latest.tar.gz
           mkdir -p /cache/alarm
