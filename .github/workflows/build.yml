@@ -185,6 +185,11 @@ jobs:
       - name: Build the GNSS helpers
         run: make -C gnss install DESTDIR="$PWD/rootfs/overlay"
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: gts7xlwifi-boot
+          path: artifact
+
       - name: Build the root filesystem
         run: |
           # Downloaded again only when the server's copy is newer
