@@ -150,13 +150,14 @@ class Pen:
             self.step()
         except dbus.DBusException as e:
             msg = e.get_dbus_message()
+            if "In Progress" in msg: return True
             if "In Progress" in msg:
                 return True
             if "In Progress" in msg:
                 return True
             print("bluez:", msg, flush=True)
             # The pen forgot the bond (paired elsewhere): drop ours and pair again
-            if "Not Authorized" in msg or "Authentication" in msg or "Did not receive a reply" in msg or "Failed" in msg:
+            if "Not Authorized" in msg or "Authentication" in msg:
                 self.auth_failures = getattr(self, "auth_failures", 0) + 1
                 if self.auth_failures >= 3:
                     self.auth_failures = 0
