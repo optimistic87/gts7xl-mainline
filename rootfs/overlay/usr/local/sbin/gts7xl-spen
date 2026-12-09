@@ -174,6 +174,15 @@ class Pen:
     def tick(self):
         try:
             self.step()
+            self.bat_ticks = getattr(self, "bat_ticks", 0) + 1
+            if self.bat_ticks >= 12 and getattr(self, "bat_char", None):
+                self.bat_ticks = 0
+                try:
+                    obj = dbus.Interface(self.bus.get_object(BLUEZ, self.bat_char), CHAR)
+                    lvl = int(obj.ReadValue({})[0])
+                    update_status(f"🖊 {lvl}%")
+                except dbus.DBusException:
+                    pass
         except dbus.DBusException as e:
             msg = e.get_dbus_message()
             if "In Progress" in msg: return True
