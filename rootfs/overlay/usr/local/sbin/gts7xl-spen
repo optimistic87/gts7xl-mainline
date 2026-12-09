@@ -304,16 +304,25 @@ class Pen:
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
         if self.get_mode() == "pointer":
-            if abs(dx) < POINTER_DEADZONE:
-                dx = 0
-            if abs(dy) < POINTER_DEADZONE:
-                dy = 0
-            mx = int(dx * POINTER_SENSITIVITY)
-            my = int(dy * POINTER_SENSITIVITY)
+            # Сглаживание (EMA) и нелинейное ускорение для плавности и высокой скорости
+            sx = getattr(self, "sx", 0.0) * 0.45 + dx * 0.55
+            sy = getattr(self, "sy", 0.0) * 0.45 + dy * 0.55
+            self.sx, self.sy = sx, sy
+
+            speed = (sx * sx + sy * sy) ** 0.5
+            if speed < 6:
+                return
+            # Динамический множитель: от 0.14 на малых движениях до 0.32 на быстрых взмахах
+            gain = min(0.32, 0.14 + speed * 0.0004)
+            mx = int(sx * gain)
+            my = int(sy * gain)
             if mx != 0 or my != 0:
                 self.keys.move(mx, my)
-                self.gesture = True
+                # Помечаем как движение только при заметном сдвиге (> 45), чтобы не сбивать двойной клик
+                if speed > 45:
+                    self.gesture = True
             return
+
         if abs(dx) <= MOTION_THRESHOLD and abs(dy) <= MOTION_THRESHOLD:
             return
         if abs(dx) > abs(dy):
@@ -333,10 +342,12 @@ class Pen:
             self.gesture_sample(data, 0)
         elif kind == 3:
             self.down = True
+            self.sx, self.sy = 0.0, 0.0
         elif kind == 0:
             if self.down and not self.gesture:
                 now = time.time()
-                if now - getattr(self, "last_click", 0) < 0.45:
+                # Окно двойного клика увеличено до 0.6 сек для надежного срабатывания
+                if now - getattr(self, "last_click", 0) < 0.60:
                     self.last_click = 0
                     new_mode = "gestures" if self.get_mode() == "pointer" else "pointer"
                     self.set_mode(new_mode)
