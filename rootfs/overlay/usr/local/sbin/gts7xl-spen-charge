@@ -1,0 +1,4 @@
+#!/bin/bash
+for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
+    [ -w "$node" ] && echo 1 > "$node"
+done
