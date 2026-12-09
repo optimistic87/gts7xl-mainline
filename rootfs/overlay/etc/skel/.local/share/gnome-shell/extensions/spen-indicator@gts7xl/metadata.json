@@ -2,6 +2,6 @@
   "uuid": "spen-indicator@gts7xl",
   "name": "S Pen Indicator",
   "description": "Shows S Pen connection status and battery level",
-  "shell-version": ["45", "46", "47", "48", "49"],
+  "shell-version": ["45", "46", "47", "48", "49", "51"],
   "version": 1
 }
