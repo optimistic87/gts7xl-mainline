@@ -304,21 +304,27 @@ class Pen:
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
         if self.get_mode() == "pointer":
-            # Сглаживание (EMA) и нелинейное ускорение для плавности и высокой скорости
-            sx = getattr(self, "sx", 0.0) * 0.45 + dx * 0.55
-            sy = getattr(self, "sy", 0.0) * 0.45 + dy * 0.55
+            # Глубокое сглаживание рывков пакетов + субпиксельный накопитель
+            sx = getattr(self, "sx", 0.0) * 0.55 + dx * 0.45
+            sy = getattr(self, "sy", 0.0) * 0.55 + dy * 0.45
             self.sx, self.sy = sx, sy
 
             speed = (sx * sx + sy * sy) ** 0.5
-            if speed < 6:
+            if speed < 4:
                 return
-            # Динамический множитель: от 0.14 на малых движениях до 0.32 на быстрых взмахах
-            gain = min(0.32, 0.14 + speed * 0.0004)
-            mx = int(sx * gain)
-            my = int(sy * gain)
+            # Высокая скорость: от 0.22 на точной наводке до 0.45 на взмахе
+            gain = min(0.45, 0.22 + speed * 0.0006)
+            rx = getattr(self, "rx", 0.0) + sx * gain
+            ry = getattr(self, "ry", 0.0) + sy * gain
+            mx, my = int(rx), int(ry)
+            self.rx, self.ry = rx - mx, ry - my
+
             if mx != 0 or my != 0:
-                self.keys.move(mx, my)
-                # Помечаем как движение только при заметном сдвиге (> 45), чтобы не сбивать двойной клик
+                # Разбиваем на 2 микрошага для визуальной плавности 120 Гц
+                hx, hy = mx // 2, my // 2
+                if hx or hy:
+                    self.keys.move(hx, hy)
+                self.keys.move(mx - hx, my - hy)
                 if speed > 45:
                     self.gesture = True
             return
