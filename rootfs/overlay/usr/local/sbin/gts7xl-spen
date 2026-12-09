@@ -327,40 +327,40 @@ class Pen:
             f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2000 -i input-tablet \"{title}\" \"{body}\""
         ])
 
+    def _pump_pointer(self):
+        tx = getattr(self, "tx", 0.0)
+        ty = getattr(self, "ty", 0.0)
+        if abs(tx) < 0.3 and abs(ty) < 0.3:
+            self.tx = self.ty = 0.0
+            self.pump_id = None
+            return False
+        # Выдаем 55% оставшегося пути каждые 8 мс (125 Гц) — без задержки и без рывков
+        step_x = tx * 0.55
+        step_y = ty * 0.55
+        self.tx = tx - step_x
+        self.ty = ty - step_y
+
+        rx = getattr(self, "rx", 0.0) + step_x
+        ry = getattr(self, "ry", 0.0) + step_y
+        mx, my = int(rx), int(ry)
+        self.rx, self.ry = rx - mx, ry - my
+        if mx != 0 or my != 0:
+            self.keys.move(mx, my)
+        return True
+
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
         if self.get_mode() == "pointer":
-            # Мягкое сглаживание дрожания при сохранении мгновенного отклика
-            sx = getattr(self, "sx", 0.0) * 0.40 + dx * 0.60
-            sy = getattr(self, "sy", 0.0) * 0.40 + dy * 0.60
-            self.sx, self.sy = sx, sy
-
-            speed = (sx * sx + sy * sy) ** 0.5
+            speed = (dx * dx + dy * dy) ** 0.5
             if speed < 3:
                 return
-            # Высокая скорость: от 0.35 при наведении до 0.75 на быстрых взмахах
-            gain = min(0.75, 0.35 + speed * 0.001)
-            rx = getattr(self, "rx", 0.0) + sx * gain
-            ry = getattr(self, "ry", 0.0) + sy * gain
-            mx, my = int(rx), int(ry)
-            self.rx, self.ry = rx - mx, ry - my
-
-            if mx != 0 or my != 0:
-                # Разбиваем движение на 8 плавных микрошагов по 1.5 мс для идеальной плавности
-                steps = 8
-                step_x, step_y = mx / steps, my / steps
-                acc_x = acc_y = 0.0
-                for _ in range(steps):
-                    acc_x += step_x
-                    acc_y += step_y
-                    ix, iy = int(acc_x), int(acc_y)
-                    if ix or iy:
-                        self.keys.move(ix, iy)
-                        acc_x -= ix
-                        acc_y -= iy
-                    time.sleep(0.0015)
-                if speed > 45:
-                    self.gesture = True
+            gain = min(0.85, 0.40 + speed * 0.0012)
+            self.tx = getattr(self, "tx", 0.0) + dx * gain
+            self.ty = getattr(self, "ty", 0.0) + dy * gain
+            if not getattr(self, "pump_id", None):
+                self.pump_id = GLib.timeout_add(8, self._pump_pointer)
+            if speed > 45:
+                self.gesture = True
             return
 
         if abs(dx) <= MOTION_THRESHOLD and abs(dy) <= MOTION_THRESHOLD:
