@@ -330,27 +330,35 @@ class Pen:
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
         if self.get_mode() == "pointer":
-            # Глубокое сглаживание рывков пакетов + субпиксельный накопитель
-            sx = getattr(self, "sx", 0.0) * 0.55 + dx * 0.45
-            sy = getattr(self, "sy", 0.0) * 0.55 + dy * 0.45
+            # Мягкое сглаживание дрожания при сохранении мгновенного отклика
+            sx = getattr(self, "sx", 0.0) * 0.40 + dx * 0.60
+            sy = getattr(self, "sy", 0.0) * 0.40 + dy * 0.60
             self.sx, self.sy = sx, sy
 
             speed = (sx * sx + sy * sy) ** 0.5
-            if speed < 4:
+            if speed < 3:
                 return
-            # Высокая скорость: от 0.22 на точной наводке до 0.45 на взмахе
-            gain = min(0.45, 0.22 + speed * 0.0006)
+            # Высокая скорость: от 0.35 при наведении до 0.75 на быстрых взмахах
+            gain = min(0.75, 0.35 + speed * 0.001)
             rx = getattr(self, "rx", 0.0) + sx * gain
             ry = getattr(self, "ry", 0.0) + sy * gain
             mx, my = int(rx), int(ry)
             self.rx, self.ry = rx - mx, ry - my
 
             if mx != 0 or my != 0:
-                # Разбиваем на 2 микрошага для визуальной плавности 120 Гц
-                hx, hy = mx // 2, my // 2
-                if hx or hy:
-                    self.keys.move(hx, hy)
-                self.keys.move(mx - hx, my - hy)
+                # Разбиваем движение на 8 плавных микрошагов по 1.5 мс для идеальной плавности
+                steps = 8
+                step_x, step_y = mx / steps, my / steps
+                acc_x = acc_y = 0.0
+                for _ in range(steps):
+                    acc_x += step_x
+                    acc_y += step_y
+                    ix, iy = int(acc_x), int(acc_y)
+                    if ix or iy:
+                        self.keys.move(ix, iy)
+                        acc_x -= ix
+                        acc_y -= iy
+                    time.sleep(0.0015)
                 if speed > 45:
                     self.gesture = True
             return
