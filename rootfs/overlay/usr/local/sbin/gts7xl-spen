@@ -48,6 +48,18 @@ PROPS = "org.freedesktop.DBus.Properties"
 AGENT_PATH = "/gts7xl/spen"
 
 
+def update_status(text, notify_title=None, notify_body=None):
+    try:
+        with open("/run/spen-status", "w") as f:
+            f.write(text)
+    except OSError:
+        pass
+    if notify_title:
+        subprocess.Popen([
+            "su", "-", "user", "-c",
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2500 -i input-tablet \"{notify_title}\" \"{notify_body}\""
+        ])
+
 class Keys:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
@@ -258,10 +270,13 @@ class Pen:
                 self.auth_failures = 0
                 print("connected", props["Address"], flush=True)
             elif uuid == BATTERY_LEVEL:
+                self.bat_char = path
                 try:
-                    print("battery", int(obj.ReadValue({})[0]), flush=True)
+                    lvl = int(obj.ReadValue({})[0])
+                    print("battery", lvl, flush=True)
+                    update_status(f"🖊 {lvl}%", "S Pen подключён", f"Заряд аккумулятора: {lvl}%")
                 except dbus.DBusException:
-                    pass
+                    update_status("🖊 OK", "S Pen подключён", "Соединение установлено")
         if self.char:
             device_props = dbus.Interface(self.bus.get_object(BLUEZ, dev), PROPS)
             device_props.Set(DEVICE, "Trusted", True)
@@ -281,6 +296,8 @@ class Pen:
             self.event(bytes(changed["Value"]))
         elif iface == DEVICE and changed.get("Connected") == False:
             self.char = None
+            self.bat_char = None
+            update_status("🖊 —", "S Pen отключён", "Стилус перешёл в режим ожидания")
 
     def get_mode(self):
         try:
