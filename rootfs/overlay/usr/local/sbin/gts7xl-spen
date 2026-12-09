@@ -281,6 +281,10 @@ class Pen:
             elif uuid == BATTERY_LEVEL:
                 self.bat_char = path
                 try:
+                    obj.StartNotify()
+                except dbus.DBusException:
+                    pass
+                try:
                     lvl = int(obj.ReadValue({})[0])
                     print("battery", lvl, flush=True)
                     update_status(f"🖊 {lvl}%", "S Pen подключён", f"Заряд аккумулятора: {lvl}%")
@@ -303,6 +307,10 @@ class Pen:
     def props_changed(self, iface, changed, invalidated, path=None):
         if iface == CHAR and path == self.char and "Value" in changed:
             self.event(bytes(changed["Value"]))
+        elif iface == CHAR and path == getattr(self, "bat_char", None) and "Value" in changed:
+            val = bytes(changed["Value"])
+            if val:
+                update_status(f"🖊 {val[0]}%")
         elif iface == DEVICE and changed.get("Connected") == False:
             self.char = None
             self.bat_char = None
