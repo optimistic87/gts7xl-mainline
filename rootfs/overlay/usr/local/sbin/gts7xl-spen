@@ -2,7 +2,7 @@
 # S Pen button and air gestures over Bluetooth LE, through BlueZ and uinput.
 # Protocol from LineageOS SPenActions. The pen only advertises for a few
 # seconds after its charging is toggled through the digitizer.
-import fcntl, glob, grp, os, struct, time
+import fcntl, glob, grp, os, struct, subprocess, time
 
 import dbus
 import dbus.mainloop.glib
@@ -33,7 +33,11 @@ DEFAULT_ACTIONS = {
     "click": "playpause", "swipe_right": "next", "swipe_left": "previous",
     "swipe_up": "volumeup", "swipe_down": "volumedown",
 }
-EV_SYN, EV_KEY = 0, 1
+EV_SYN, EV_KEY, EV_REL = 0, 1, 2
+REL_X, REL_Y, BTN_LEFT = 0, 1, 0x110
+MODE_FILE = "/var/lib/gts7xl-spen/mode"
+POINTER_SENSITIVITY = 0.18
+POINTER_DEADZONE = 5
 
 BLUEZ = "org.bluez"
 ADAPTER = BLUEZ + ".Adapter1"
@@ -48,8 +52,11 @@ class Keys:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
         fcntl.ioctl(self.fd, 0x40045564, EV_KEY)
-        for key in KEYS.values():
+        for key in list(KEYS.values()) + [BTN_LEFT]:
             fcntl.ioctl(self.fd, 0x40045565, key)
+        fcntl.ioctl(self.fd, 0x40045564, EV_REL)
+        fcntl.ioctl(self.fd, 0x40045566, REL_X)
+        fcntl.ioctl(self.fd, 0x40045566, REL_Y)
         setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5350, 1, b"S Pen", 0)
         fcntl.ioctl(self.fd, 0x405c5503, setup)
         fcntl.ioctl(self.fd, 0x5501)
@@ -58,6 +65,13 @@ class Keys:
         for value in (1, 0):
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, key, value))
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+
+    def move(self, dx, dy):
+        if dx:
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, REL_X, int(dx)))
+        if dy:
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, REL_Y, int(dy)))
+        os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
 
 
 def do_action(keys, action):
@@ -268,8 +282,38 @@ class Pen:
         elif iface == DEVICE and changed.get("Connected") == False:
             self.char = None
 
+    def get_mode(self):
+        try:
+            with open(MODE_FILE) as f:
+                return f.read().strip()
+        except OSError:
+            return "gestures"
+
+    def set_mode(self, mode):
+        os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
+        with open(MODE_FILE, "w") as f:
+            f.write(mode)
+        print("S Pen mode:", mode, flush=True)
+        title = "S Pen: Режим указки" if mode == "pointer" else "S Pen: Воздушные жесты"
+        body = "Зажмите кнопку для движения курсора" if mode == "pointer" else "Взмахи и кнопка работают как обычно"
+        subprocess.Popen([
+            "su", "-", "user", "-c",
+            f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2000 -i input-tablet \"{title}\" \"{body}\""
+        ])
+
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
+        if self.get_mode() == "pointer":
+            if abs(dx) < POINTER_DEADZONE:
+                dx = 0
+            if abs(dy) < POINTER_DEADZONE:
+                dy = 0
+            mx = int(dx * POINTER_SENSITIVITY)
+            my = int(dy * POINTER_SENSITIVITY)
+            if mx != 0 or my != 0:
+                self.keys.move(mx, my)
+                self.gesture = True
+            return
         if abs(dx) <= MOTION_THRESHOLD and abs(dy) <= MOTION_THRESHOLD:
             return
         if abs(dx) > abs(dy):
@@ -291,14 +335,22 @@ class Pen:
             self.down = True
         elif kind == 0:
             if self.down and not self.gesture:
-                do_action(self.keys, "click")
+                now = time.time()
+                if now - getattr(self, "last_click", 0) < 0.45:
+                    self.last_click = 0
+                    new_mode = "gestures" if self.get_mode() == "pointer" else "pointer"
+                    self.set_mode(new_mode)
+                else:
+                    self.last_click = now
+                    if self.get_mode() == "pointer":
+                        self.keys.tap(BTN_LEFT)
+                    else:
+                        do_action(self.keys, "click")
             self.down = False
             self.gesture = False
         else:
             print("unknown event", data.hex(), flush=True)
 
-
-# The desktop user changes the actions through the Pen Actions app
 os.makedirs(os.path.dirname(ACTIONS_FILE), exist_ok=True)
 os.chown(os.path.dirname(ACTIONS_FILE), 0, grp.getgrnam("wheel").gr_gid)
 os.chmod(os.path.dirname(ACTIONS_FILE), 0o775)
