@@ -152,6 +152,8 @@ class Pen:
             msg = e.get_dbus_message()
             if "In Progress" in msg:
                 return True
+            if "In Progress" in msg:
+                return True
             print("bluez:", msg, flush=True)
             # The pen forgot the bond (paired elsewhere): drop ours and pair again
             if "Not Authorized" in msg or "Authentication" in msg or "Did not receive a reply" in msg or "Failed" in msg:
