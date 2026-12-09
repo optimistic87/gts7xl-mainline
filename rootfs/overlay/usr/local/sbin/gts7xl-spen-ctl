@@ -1,0 +1,23 @@
+#!/bin/bash
+case "$1" in
+  toggle)
+    M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
+    [ "$M" = "pointer" ] && N="gestures" || N="pointer"
+    mkdir -p /var/lib/gts7xl-spen
+    echo "$N" > /var/lib/gts7xl-spen/mode
+    echo "$N"
+    ;;
+  charge)
+    for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
+      if [ -e "$node" ]; then
+        echo 2 > "$node"
+        sleep 1
+        echo 1 > "$node"
+      fi
+    done
+    sleep 60
+    for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
+      [ -e "$node" ] && echo 0 > "$node"
+    done
+    ;;
+esac
