@@ -10,10 +10,17 @@ case "$1" in
   charge)
     for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
       if [ -e "$node" ]; then
-        echo 0 > "$node"
-        sleep 0.3
         echo 1 > "$node"
+        sleep 1
+        echo 3 > "$node"
+        sleep 1
+        echo 4 > "$node"
       fi
+    done
+    ;;
+  stop_charge)
+    for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
+      [ -e "$node" ] && echo 5 > "$node"
     done
     ;;
 esac
