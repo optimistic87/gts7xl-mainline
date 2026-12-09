@@ -11,7 +11,7 @@ case "$1" in
     for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
       if [ -e "$node" ]; then
         echo 5 > "$node"
-        sleep 0.5
+        sleep 2
         echo 2 > "$node"
         sleep 0.5
         echo 1 > "$node"
