@@ -15,7 +15,7 @@ case "$1" in
         echo 1 > "$node"
       fi
     done
-    sleep 60
+    sleep 90
     for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
       [ -e "$node" ] && echo 0 > "$node"
     done
