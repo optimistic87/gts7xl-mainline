@@ -12,7 +12,7 @@ for i in $(seq 1 20); do [ -e /proc/asound/card0 ] && break; sleep 0.5; done
 
 for d in /sys/bus/i2c/devices/11-004[0-3]; do echo on > $d/power/control; done
 for a in FL FR RL RR; do
-    amixer -q -c 0 sset "$a Analog PCM" 17
+    amixer -q -c 0 sset "$a Analog PCM" 15
     amixer -q -c 0 sset "$a Digital PCM" 817
     amixer -q -c 0 cset name="$a DSP1 Preload Switch" 1
     amixer -q -c 0 cset name="$a DSP RX2 Source" ASPRX1
@@ -50,6 +50,6 @@ want() {
 }
 
 want sinks speakers module-alsa-sink device=hw:0,0 sink_name=speakers sink_properties="device.description=Speakers priority.session=50 priority.driver=50" rate=48000 format=s16le channels=4 channel_map=front-left,front-right,rear-left,rear-right
-pa set-sink-volume speakers 30%
+pa set-sink-volume speakers 40%
 want sinks limited module-ladspa-sink sink_name=limited sink_master=speakers plugin=fast_lookahead_limiter_1913 label=fastLookaheadLimiter control=0,-6,0.025 channels=4 channel_map=front-left,front-right,rear-left,rear-right sink_properties="device.description=Limited priority.session=100 priority.driver=100"
 want sources mic module-alsa-source device=hw:0,1 source_name=mic source_properties="device.description=Microphone priority.session=100 priority.driver=100" rate=48000 format=s16le channels=1
