@@ -1,10 +1,12 @@
 #!/bin/bash
 if [ "$1" = "post" ]; then
-    sleep 2
-    rfkill unblock bluetooth
-    hciconfig hci0 up 2>/dev/null || true
-    systemctl restart bluetooth
-    sleep 2
-    bluetoothctl power on || true
-    systemctl restart gts7xl-spen
+    (
+        for i in 1 2 3 4 5; do
+            sleep 1
+            rfkill unblock bluetooth
+            bluetoothctl power on >/dev/null 2>&1 && break
+        done
+        sleep 1
+        systemctl restart gts7xl-spen
+    ) &
 fi
