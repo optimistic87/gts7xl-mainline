@@ -102,11 +102,14 @@ def do_action(keys, action):
 
 def toggle_charging():
     for node in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge"):
-        for mode in ("0", "1", "2"):
-            with open(node, "w") as f:
-                f.write(mode)
-            time.sleep(0.5)
-
+        try:
+            for val, delay in (("5", 2.0), ("2", 0.5), ("1", 0.025), ("3", 1.0), ("4", 0.0)):
+                with open(node, "w") as f:
+                    f.write(val)
+                if delay:
+                    time.sleep(delay)
+        except OSError:
+            pass
 
 class Agent(dbus.service.Object):
     @dbus.service.method(AGENT, in_signature="ou")
@@ -174,6 +177,12 @@ class Pen:
     def tick(self):
         try:
             self.step()
+            if self.char is None:
+                self.disc_ticks = getattr(self, "disc_ticks", 0) + 1
+                if self.disc_ticks == 2:
+                    self.forget_pen()
+            else:
+                self.disc_ticks = 0
             self.bat_ticks = getattr(self, "bat_ticks", 0) + 1
             if self.bat_ticks >= 12 and getattr(self, "bat_char", None):
                 self.bat_ticks = 0
