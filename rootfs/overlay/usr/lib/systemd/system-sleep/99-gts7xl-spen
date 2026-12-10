@@ -1,5 +1,12 @@
 #!/bin/bash
 if [ "$1" = "post" ]; then
-    sleep 2
+    sleep 1
+    modprobe -r hci_uart 2>/dev/null || true
+    sleep 0.5
+    modprobe hci_uart
+    sleep 3
+    rfkill unblock bluetooth
+    bluetoothctl power on || true
+    sleep 1
     systemctl restart gts7xl-spen
 fi
