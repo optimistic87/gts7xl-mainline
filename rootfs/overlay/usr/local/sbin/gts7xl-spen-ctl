@@ -21,10 +21,6 @@ case "$1" in
         echo 4 > "$node"
       fi
     done
-    ADDR=$(cat /var/lib/gts7xl-spen/address 2>/dev/null)
-    rm -f /var/lib/gts7xl-spen/address
-    [ -n "$ADDR" ] && bluetoothctl remove "$ADDR" >/dev/null 2>&1 || true
-    systemctl restart gts7xl-spen
     ;;
   stop_charge)
     for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
