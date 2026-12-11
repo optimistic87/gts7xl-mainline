@@ -1,12 +1,11 @@
 [Unit]
-Description=Wake, charge and pair S Pen on boot
+Description=Enable Bluetooth, wake, charge and pair S Pen
 After=bluetooth.service gts7xl-spen.service
 Wants=bluetooth.service
 
 [Service]
 Type=oneshot
-ExecStartPre=/bin/sleep 6
-ExecStart=/usr/local/sbin/gts7xl-spen-ctl charge
+ExecStart=/bin/bash -c 'for i in 1 2 3 4 5; do sleep 1; rfkill unblock bluetooth; bluetoothctl power on >/dev/null 2>&1 && break; done; sleep 2; /usr/local/sbin/gts7xl-spen-ctl charge'
 
 [Install]
 WantedBy=multi-user.target
