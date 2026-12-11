@@ -1,13 +1,18 @@
 #!/bin/bash
+notify_user() {
+  su - user -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2500 -i input-tablet \"S Pen\" \"$1\"" >/dev/null 2>&1 || true
+}
+
 case "$1" in
   toggle)
     M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
     [ "$M" = "pointer" ] && N="gestures" || N="pointer"
     mkdir -p /var/lib/gts7xl-spen
     echo "$N" > /var/lib/gts7xl-spen/mode
-    echo "$N"
+    [ "$N" = "pointer" ] && notify_user "Режим указки" || notify_user "Воздушные жесты"
     ;;
   charge)
+    notify_user "Зарядка и переподключение S Pen (подождите 15 сек)..."
     for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
       if [ -e "$node" ]; then
         echo 5 > "$node"

@@ -16,22 +16,17 @@ export default class SPenIndicatorExtension extends Extension {
         });
         this._indicator.add_child(this._label);
 
-        // Пункт 1: Включение катушки зарядки на магните
-        const chargeItem = new PopupMenu.PopupMenuItem('⚡ Зарядить S Pen (на магните)');
+        const toggleItem = new PopupMenu.PopupMenuItem('Переключить: Указка / Жесты');
+        toggleItem.connect('activate', () => {
+            GLib.spawn_command_line_async('sudo -n /usr/local/sbin/gts7xl-spen-ctl toggle');
+        });
+        this._indicator.menu.addMenuItem(toggleItem);
+
+        const chargeItem = new PopupMenu.PopupMenuItem('⚡ Зарядить S Pen');
         chargeItem.connect('activate', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-charge');
-            GLib.spawn_command_line_async('notify-send -t 2500 -i battery-good-charging "S Pen" "Беспроводная зарядка запущена (~1 мин)"');
+            GLib.spawn_command_line_async('sudo -n /usr/local/sbin/gts7xl-spen-ctl charge');
         });
         this._indicator.menu.addMenuItem(chargeItem);
-
-        // Пункт 2: Переключение режима Указка / Жесты
-        const modeItem = new PopupMenu.PopupMenuItem('🎯 Переключить режим (Указка / Жесты)');
-        modeItem.connect('activate', () => {
-            GLib.spawn_command_line_async(
-                'bash -c \'M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null); [ "$M" = "pointer" ] && N="gestures" || N="pointer"; echo "$N" | sudo tee /var/lib/gts7xl-spen/mode >/dev/null; notify-send -t 1500 -i input-tablet "S Pen" "Режим: $N"\''
-            );
-        });
-        this._indicator.menu.addMenuItem(modeItem);
 
         Main.panel.addToStatusArea(this.uuid, this._indicator, 1, 'right');
 
