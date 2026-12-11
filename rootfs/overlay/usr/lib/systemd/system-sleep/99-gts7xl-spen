@@ -6,7 +6,7 @@ if [ "$1" = "post" ]; then
             rfkill unblock bluetooth
             bluetoothctl power on >/dev/null 2>&1 && break
         done
-        sleep 1
-        systemctl restart gts7xl-spen
+        sleep 2
+        /usr/local/sbin/gts7xl-spen-ctl charge
     ) &
 fi
