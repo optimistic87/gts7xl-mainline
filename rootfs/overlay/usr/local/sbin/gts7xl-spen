@@ -100,6 +100,17 @@ def do_action(keys, action):
         keys.tap(key)
 
 
+def start_charging_only():
+    for node in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge"):
+        try:
+            for val, delay in (("5", 0.5), ("1", 0.025), ("3", 1.0), ("4", 0.0)):
+                with open(node, "w") as f:
+                    f.write(val)
+                if delay:
+                    time.sleep(delay)
+        except OSError:
+            pass
+
 def toggle_charging():
     for node in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge"):
         try:
