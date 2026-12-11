@@ -51,6 +51,6 @@ want() {
 
 want sinks speakers module-alsa-sink device=hw:0,0 sink_name=speakers sink_properties="device.description=Speakers priority.session=1 priority.driver=1 session.suspend-timeout-seconds=0" rate=48000 format=s16le channels=4 channel_map=front-left,front-right,rear-left,rear-right
 pa set-sink-volume speakers 45%
-want sinks limited module-ladspa-sink sink_name=limited master=speakers plugin=fast_lookahead_limiter_1913 label=fastLookaheadLimiter control=10,-12,0.08 sink_properties="device.description=Speakers_Limited priority.session=50 priority.driver=50 session.suspend-timeout-seconds=0"
+want sinks limited module-ladspa-sink sink_name=limited master=speakers plugin=fast_lookahead_limiter_1913 label=fastLookaheadLimiter control=13,-9,0.06 sink_properties="device.description=Speakers_Limited priority.session=50 priority.driver=50 session.suspend-timeout-seconds=0"
 pa set-sink-volume limited 80%
 want sources mic module-alsa-source device=hw:0,1 source_name=mic source_properties="device.description=Microphone priority.session=100 priority.driver=100" rate=48000 format=s16le channels=1
