@@ -111,7 +111,7 @@ def start_charging_only():
     time.sleep(2.0)
     for node in nodes:
         try:
-            for val, delay in (("5", 0.5), ("1", 0.025), ("3", 1.0), ("4", 0.0)):
+            for val, delay in (("5", 1.5), ("2", 0.5), ("1", 0.025), ("3", 1.0), ("4", 0.0)):
                 with open(node, "w") as f:
                     f.write(val)
                 if delay:
