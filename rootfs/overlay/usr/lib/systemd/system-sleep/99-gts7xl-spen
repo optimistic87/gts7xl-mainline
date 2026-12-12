@@ -1,4 +1,10 @@
 #!/bin/bash
 if [ "$1" = "post" ]; then
-    systemctl start --no-block gts7xl-spen-boot.service
+    systemd-run --no-block /bin/bash -c '
+        for i in 1 2 3 4 5; do
+            sleep 1
+            rfkill unblock bluetooth
+            bluetoothctl power on >/dev/null 2>&1 && break
+        done
+    '
 fi
