@@ -91,7 +91,7 @@ new file mode 100644
 index 000000000..35d2bc2b8
 --- /dev/null
 +++ b/drivers/power/supply/pca9468_charger.c
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,651 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * NXP PCA9468 2:1 switched-capacitor direct charger, fed by a USB PD PPS
