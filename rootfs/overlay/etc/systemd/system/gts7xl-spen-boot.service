@@ -5,7 +5,7 @@ Wants=bluetooth.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash -c 'for i in 1 2 3 4 5; do sleep 1; rfkill unblock bluetooth; bluetoothctl power on >/dev/null 2>&1 && break; done; sleep 2; /usr/local/sbin/gts7xl-spen-ctl charge'
+ExecStart=/bin/bash -c 'rm -f /usr/share/sounds/freedesktop/stereo/audio-volume-change.oga; for i in 1 2 3 4 5; do sleep 1; rfkill unblock bluetooth; bluetoothctl power on >/dev/null 2>&1 && break; done; sleep 2; /usr/local/sbin/gts7xl-spen-ctl charge'
 
 [Install]
 WantedBy=multi-user.target
