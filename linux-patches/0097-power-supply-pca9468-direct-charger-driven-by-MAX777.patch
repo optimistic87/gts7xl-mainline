@@ -693,6 +693,7 @@ index 000000000..35d2bc2b8
 +	psy_cfg.drv_data = pc;
 +	psy_cfg.fwnode = dev_fwnode(dev);
 +	psy_cfg.attr_grp = pca9468_groups;
++	i2c_set_clientdata(client, pc);
 +	pc->psy = devm_power_supply_register(dev, &pca9468_psy_desc, &psy_cfg);
 +	if (IS_ERR(pc->psy))
 +		return dev_err_probe(dev, PTR_ERR(pc->psy), "power supply\n");
@@ -714,7 +715,7 @@ index 000000000..35d2bc2b8
 +
 +static void pca9468_i2c_shutdown(struct i2c_client *client)
 +{
-+	struct pca9468 *pc = power_supply_get_drvdata(i2c_get_clientdata(client) ?: NULL);
++	struct pca9468 *pc = i2c_get_clientdata(client);
 +
 +	if (!pc)
 +		return;
