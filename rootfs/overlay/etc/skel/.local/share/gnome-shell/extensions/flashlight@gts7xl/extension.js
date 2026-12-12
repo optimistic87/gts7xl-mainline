@@ -12,7 +12,7 @@ class FlashlightToggle extends QuickSettings.QuickToggle {
     _init() {
         super._init({
             title: 'Flashlight',
-            iconName: 'flashlight-symbolic',
+            iconName: 'weather-clear-symbolic',
             toggleMode: true,
         });
 
