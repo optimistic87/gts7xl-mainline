@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Enable S Pen Indicator
-Exec=gnome-extensions enable spen-indicator@gts7xl
+Name=Enable S Pen Indicator and Touchpad
+Exec=sh -c "gnome-extensions enable spen-indicator@gts7xl; gsettings set org.gnome.desktop.peripherals.touchpad send-events 'enabled'; gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click true"
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
