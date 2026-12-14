@@ -1,1 +1,1 @@
-user ALL=(ALL) NOPASSWD: /usr/local/sbin/gts7xl-spen-ctl
+user ALL=(root) NOPASSWD: /usr/local/sbin/gts7xl-spen-ctl
