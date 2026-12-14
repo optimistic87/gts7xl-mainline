@@ -395,7 +395,9 @@ class Pen:
             self.ty = getattr(self, "ty", 0.0) + dy * gain
             if not getattr(self, "pump_id", None):
                 self.pump_id = GLib.timeout_add(8, self._pump_pointer)
-            if speed > 45:
+            self.sx = getattr(self, "sx", 0.0) + abs(dx * gain)
+            self.sy = getattr(self, "sy", 0.0) + abs(dy * gain)
+            if (self.sx + self.sy) > 15:
                 self.gesture = True
             return
 
@@ -418,6 +420,7 @@ class Pen:
             self.gesture_sample(data, 0)
         elif kind == 3:
             self.down = True
+            self.down_time = time.time()
             self.sx, self.sy = 0.0, 0.0
         elif kind == 0:
             if self.down and not self.gesture:
@@ -430,7 +433,11 @@ class Pen:
                 else:
                     self.last_click = now
                     if self.get_mode() == "pointer":
-                        self.keys.tap(BTN_LEFT)
+                        if now - getattr(self, "down_time", now) >= 0.55:
+                            self.last_click = 0
+                            self.keys.tap(BTN_RIGHT)
+                        else:
+                            self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
             self.down = False
