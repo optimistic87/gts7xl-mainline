@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-switch audio output to Bluetooth headset on connect
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/gts7xl-bt-autoswitch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
