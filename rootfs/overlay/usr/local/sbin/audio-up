@@ -1,4 +1,5 @@
 #!/bin/sh
+rm -f /usr/share/sounds/freedesktop/stereo/audio-volume-change.oga
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 for m in qcom_glink_smem qrtr-smd qcom_pd_mapper qcom_q6v5_pas snd-soc-cs35l41-i2c apr q6asm-dai q6afe-dai q6routing q6afe-clocks; do modprobe $m; done
 
