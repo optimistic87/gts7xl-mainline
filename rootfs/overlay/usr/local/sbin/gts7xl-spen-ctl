@@ -22,10 +22,12 @@ case "$1" in
     ;;
   sens_up|sens_down)
     mkdir -p /var/lib/gts7xl-spen
-    CUR=$(cat /var/lib/gts7xl-spen/grip_scale 2>/dev/null || echo "1.00")
+    M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
+    if [ "$M" = "pointer" ]; then PFX="pointer"; LBL="указки"; else PFX="grip"; LBL="трекпада"; fi
+    CUR=$(cat /var/lib/gts7xl-spen/${PFX}_scale 2>/dev/null || echo "1.00")
     NEW=$(python3 -c "s=float('$CUR') + (0.15 if '$1'=='sens_up' else -0.15); print(f'{max(0.30, min(2.50, s)):.2f}')")
-    echo "$NEW" > /var/lib/gts7xl-spen/grip_scale
-    notify_user "Чувствительность трекпада: ${NEW}x"
+    echo "$NEW" > /var/lib/gts7xl-spen/${PFX}_scale
+    notify_user "Чувствительность ${LBL}: ${NEW}x"
     ;;
   charge)
     notify_user "Зарядка и переподключение S Pen (подождите 15 сек)..."
