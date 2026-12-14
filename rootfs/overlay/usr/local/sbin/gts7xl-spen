@@ -34,7 +34,7 @@ DEFAULT_ACTIONS = {
     "swipe_up": "volumeup", "swipe_down": "volumedown",
 }
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
-REL_X, REL_Y, BTN_LEFT = 0, 1, 0x110
+REL_X, REL_Y, BTN_LEFT, BTN_RIGHT = 0, 1, 0x110, 0x111
 MODE_FILE = "/var/lib/gts7xl-spen/mode"
 POINTER_SENSITIVITY = 0.18
 POINTER_DEADZONE = 5
@@ -64,7 +64,7 @@ class Keys:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
         fcntl.ioctl(self.fd, 0x40045564, EV_KEY)
-        for key in list(KEYS.values()) + [BTN_LEFT]:
+        for key in list(KEYS.values()) + [BTN_LEFT, BTN_RIGHT]:
             fcntl.ioctl(self.fd, 0x40045565, key)
         fcntl.ioctl(self.fd, 0x40045564, EV_REL)
         fcntl.ioctl(self.fd, 0x40045566, REL_X)
@@ -397,8 +397,12 @@ class Pen:
                 self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             self.sx = getattr(self, "sx", 0.0) + abs(dx * gain)
             self.sy = getattr(self, "sy", 0.0) + abs(dy * gain)
-            if (self.sx + self.sy) > 15:
+            if (self.sx + self.sy) > 65:
                 self.gesture = True
+                tid = getattr(self, "hold_timer", None)
+                if tid:
+                    GLib.source_remove(tid)
+                    self.hold_timer = None
             return
 
         if abs(dx) <= MOTION_THRESHOLD and abs(dy) <= MOTION_THRESHOLD:
@@ -421,11 +425,26 @@ class Pen:
         elif kind == 3:
             self.down = True
             self.down_time = time.time()
+            self.long_fired = False
             self.sx, self.sy = 0.0, 0.0
+            tid = getattr(self, "hold_timer", None)
+            if tid:
+                GLib.source_remove(tid)
+            def _on_hold():
+                self.hold_timer = None
+                if self.down and not self.gesture and self.get_mode() == "pointer":
+                    self.long_fired = True
+                    self.last_click = 0
+                    self.keys.tap(BTN_RIGHT)
+                return False
+            self.hold_timer = GLib.timeout_add(550, _on_hold)
         elif kind == 0:
-            if self.down and not self.gesture:
+            tid = getattr(self, "hold_timer", None)
+            if tid:
+                GLib.source_remove(tid)
+                self.hold_timer = None
+            if self.down and not self.gesture and not getattr(self, "long_fired", False):
                 now = time.time()
-                # Окно двойного клика увеличено до 0.6 сек для надежного срабатывания
                 if now - getattr(self, "last_click", 0) < 0.60:
                     self.last_click = 0
                     new_mode = "gestures" if self.get_mode() == "pointer" else "pointer"
@@ -433,15 +452,12 @@ class Pen:
                 else:
                     self.last_click = now
                     if self.get_mode() == "pointer":
-                        if now - getattr(self, "down_time", now) >= 0.55:
-                            self.last_click = 0
-                            self.keys.tap(BTN_RIGHT)
-                        else:
-                            self.keys.tap(BTN_LEFT)
+                        self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
             self.down = False
             self.gesture = False
+            self.long_fired = False
         else:
             print("unknown event", data.hex(), flush=True)
 
