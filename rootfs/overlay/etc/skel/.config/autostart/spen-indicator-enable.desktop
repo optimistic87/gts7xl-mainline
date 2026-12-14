@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=Configure S Pen, Touchpad and Russian Keyboard
-Exec=sh -c "gnome-extensions enable spen-indicator@gts7xl; gsettings set org.gnome.desktop.peripherals.touchpad send-events 'enabled'; gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click true; gsettings set org.gnome.desktop.input-sources sources \"[('xkb', 'us'), ('xkb', 'ru')]\"; gsettings set org.gnome.desktop.input-sources xkb-options \"['grp:alt_shift_toggle']\""
+Exec=sh -c "gnome-extensions enable spen-indicator@gts7xl; gsettings set org.gnome.desktop.peripherals.touchpad send-events 'enabled'; gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click true; gsettings set org.gnome.desktop.input-sources sources \"[('xkb', 'us'), ('xkb', 'ru')]\"; gsettings set org.gnome.desktop.wm.keybindings switch-input-source \"['<Super>space', '<Alt>Shift_L']\"; gsettings set org.gnome.desktop.wm.keybindings switch-input-source-backward \"['<Shift><Super>space', '<Shift><Alt>Shift_L']\""
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
