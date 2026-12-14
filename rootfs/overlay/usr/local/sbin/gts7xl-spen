@@ -370,13 +370,13 @@ class Pen:
     def _pump_pointer(self):
         tx = getattr(self, "tx", 0.0)
         ty = getattr(self, "ty", 0.0)
-        if abs(tx) < 0.3 and abs(ty) < 0.3:
+        if abs(tx) < 0.15 and abs(ty) < 0.15:
             self.tx = self.ty = 0.0
             self.pump_id = None
             return False
-        # Выдаем 55% оставшегося пути каждые 8 мс (125 Гц) — без задержки и без рывков
-        step_x = tx * 0.55
-        step_y = ty * 0.55
+        # 24% каждые 8 мс (125 Гц) равномерно заполняют интервал ~45 мс между пакетами BLE без рывков
+        step_x = tx * 0.24
+        step_y = ty * 0.24
         self.tx = tx - step_x
         self.ty = ty - step_y
 
@@ -404,27 +404,36 @@ class Pen:
             pass
         return ang, scale
 
+    def _get_cached_cfg(self):
+        now = time.monotonic()
+        if now - getattr(self, "_cfg_ts", 0.0) > 0.25:
+            m = self.get_mode()
+            ang, scale = self.get_cal(m) if m in ("pointer", "trackpad") else (0.0, 1.0)
+            cal = os.path.exists("/var/lib/gts7xl-spen/calibrating")
+            self._cfg_cache = (m, ang, scale, cal)
+            self._cfg_ts = now
+        return self._cfg_cache
+
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
-        if os.path.exists("/var/lib/gts7xl-spen/calibrating"):
+        mode, deg, scale, is_cal = self._get_cached_cfg()
+        if is_cal:
             self.cal_dx = getattr(self, "cal_dx", 0.0) + dx
             self.cal_dy = getattr(self, "cal_dy", 0.0) + dy
             self.gesture = True
             return
 
-        mode = self.get_mode()
         if mode in ("pointer", "trackpad"):
-            deg, scale = self.get_cal(mode)
             ang = math.radians(deg)
             px = dx * math.cos(ang) - dy * math.sin(ang)
             py = dx * math.sin(ang) + dy * math.cos(ang)
             speed = (px * px + py * py) ** 0.5
-            if speed < 3:
+            if speed < 1.2:
                 return
-            if mode == "trackpad":
-                gain = min(1.2, (0.34 + speed * 0.0010) * scale)
-            else:
-                gain = min(1.3, (0.40 + speed * 0.0012) * scale)
+            # Плавная кривая: мягкая микроточность на малых скоростях и ровное ускорение на больших
+            norm = min(speed / 250.0, 1.5)
+            base = 0.26 if mode == "trackpad" else 0.30
+            gain = (base + 0.42 * (norm ** 1.15)) * scale
             mx_in, my_in = px * gain, py * gain
             self.tx = getattr(self, "tx", 0.0) + mx_in
             self.ty = getattr(self, "ty", 0.0) + my_in
