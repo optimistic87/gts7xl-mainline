@@ -1,7 +1,6 @@
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
@@ -10,11 +9,18 @@ const SPenIndicator = GObject.registerClass(
 class SPenIndicator extends PanelMenu.Button {
     _init() {
         super._init(0.0, 'S Pen Indicator');
+        const box = new St.BoxLayout({ style_class: 'panel-status-menu-box' });
+        this._icon = new St.Icon({
+            icon_name: 'document-edit-symbolic',
+            style_class: 'system-status-icon',
+        });
         this._label = new St.Label({
-            text: '🖊 —',
+            text: '—',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this.add_child(this._label);
+        box.add_child(this._icon);
+        box.add_child(this._label);
+        this.add_child(box);
 
         this.menu.addAction('Переключить: Жесты / Указка / Трекпад', () => {
             GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl toggle');
@@ -43,7 +49,7 @@ class SPenIndicator extends PanelMenu.Button {
         try {
             const [ok, bytes] = GLib.file_get_contents('/run/spen-status');
             if (ok) {
-                const txt = new TextDecoder().decode(bytes).trim();
+                const txt = new TextDecoder().decode(bytes).replace('🖊', '').trim();
                 if (txt) this._label.set_text(txt);
             }
         } catch (e) {}

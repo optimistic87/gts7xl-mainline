@@ -208,7 +208,7 @@ class Pen:
                 try:
                     obj = dbus.Interface(self.bus.get_object(BLUEZ, self.bat_char), CHAR)
                     lvl = int(obj.ReadValue({})[0])
-                    update_status(f"🖊 {lvl}%")
+                    update_status(f"{lvl}%")
                 except dbus.DBusException:
                     pass
         except dbus.DBusException as e:
@@ -315,9 +315,9 @@ class Pen:
                 try:
                     lvl = int(obj.ReadValue({})[0])
                     print("battery", lvl, flush=True)
-                    update_status(f"🖊 {lvl}%", "S Pen подключён", f"Заряд аккумулятора: {lvl}%")
+                    update_status(f"{lvl}%", "S Pen подключён", f"Заряд аккумулятора: {lvl}%")
                 except dbus.DBusException:
-                    update_status("🖊 OK", "S Pen подключён", "Соединение установлено")
+                    update_status("OK", "S Pen подключён", "Соединение установлено")
         if self.char:
             device_props = dbus.Interface(self.bus.get_object(BLUEZ, dev), PROPS)
             device_props.Set(DEVICE, "Trusted", True)
@@ -338,11 +338,11 @@ class Pen:
         elif iface == CHAR and path == getattr(self, "bat_char", None) and "Value" in changed:
             val = bytes(changed["Value"])
             if val:
-                update_status(f"🖊 {val[0]}%")
+                update_status(f"{val[0]}%")
         elif iface == DEVICE and changed.get("Connected") == False:
             self.char = None
             self.bat_char = None
-            update_status("🖊 —", "S Pen отключён", "Стилус перешёл в режим ожидания")
+            update_status("—", "S Pen отключён", "Стилус перешёл в режим ожидания")
 
     def get_mode(self):
         try:
