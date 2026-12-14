@@ -9,7 +9,7 @@ case "$NEW_USER" in
 	[a-z_]*) ;;
 	*) echo "bad user name"; exit 1 ;;
 esac
-LOCALE=${LOCALE:-en_US.UTF-8}; XKB=${XKB:-us}; KEYMAP=${KEYMAP:-us}
+LOCALE=${LOCALE:-ru_RU.UTF-8}; XKB=${XKB:-us,ru}; KEYMAP=${KEYMAP:-ru}
 for v in "$LOCALE" "$XKB" "$KEYMAP"; do
 	case "$v" in *[!A-Za-z0-9_.,-]*) echo "bad language setting $v"; exit 1 ;; esac
 done
