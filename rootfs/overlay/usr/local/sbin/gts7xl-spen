@@ -388,12 +388,19 @@ class Pen:
             self.keys.move(mx, my)
         return True
 
-    def get_grip_angle(self):
+    def get_grip_cal(self):
+        ang, scale = -25.0, 1.0
         try:
             with open("/var/lib/gts7xl-spen/grip_angle") as f:
-                return float(f.read().strip())
+                ang = float(f.read().strip())
         except Exception:
-            return -25.0
+            pass
+        try:
+            with open("/var/lib/gts7xl-spen/grip_scale") as f:
+                scale = float(f.read().strip())
+        except Exception:
+            pass
+        return ang, scale
 
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
@@ -406,13 +413,14 @@ class Pen:
         mode = self.get_mode()
         if mode in ("pointer", "trackpad"):
             if mode == "trackpad":
-                ang = math.radians(self.get_grip_angle())
+                deg, scale = self.get_grip_cal()
+                ang = math.radians(deg)
                 px = dx * math.cos(ang) - dy * math.sin(ang)
                 py = dx * math.sin(ang) + dy * math.cos(ang)
                 speed = (px * px + py * py) ** 0.5
                 if speed < 3:
                     return
-                gain = min(0.75, 0.34 + speed * 0.0010)
+                gain = min(1.2, (0.34 + speed * 0.0010) * scale)
                 mx_in, my_in = px * gain, py * gain
             else:
                 speed = (dx * dx + dy * dy) ** 0.5
@@ -476,13 +484,18 @@ class Pen:
                 cdx = getattr(self, "cal_dx", 0.0)
                 cdy = getattr(self, "cal_dy", 0.0)
                 self.cal_dx = self.cal_dy = 0.0
-                if (cdx * cdx + cdy * cdy) ** 0.5 > 40:
+                dist = (cdx * cdx + cdy * cdy) ** 0.5
+                if dist > 40:
                     deg = -math.degrees(math.atan2(cdy, cdx))
+                    # Опорный свайп ~10 см по столу соответствует ~1400 px (половина ширины экрана 2800 px)
+                    scale = max(0.35, min(2.2, 2800.0 / dist))
                     with open("/var/lib/gts7xl-spen/grip_angle", "w") as f:
                         f.write(f"{deg:.1f}")
+                    with open("/var/lib/gts7xl-spen/grip_scale", "w") as f:
+                        f.write(f"{scale:.2f}")
                     with open(MODE_FILE, "w") as f:
                         f.write("trackpad")
-                    update_status(None, "S Pen: Трекпад откалиброван", f"Угол хвата: {deg:.1f}° (режим Трекпад активен)")
+                    update_status(None, "S Pen: Трекпад откалиброван", f"Угол: {deg:.1f}°, чувствительность: {scale:.2f}x")
                 self.down = False
                 self.gesture = False
                 return

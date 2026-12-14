@@ -1,6 +1,6 @@
 #!/bin/bash
 notify_user() {
-  su - user -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 3000 -i input-tablet \"S Pen\" \"$1\"" >/dev/null 2>&1 || true
+  su - user -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 3000 -i input-tablet \"S Pen\" \"$1\" &" >/dev/null 2>&1 || true
 }
 
 case "$1" in
@@ -18,7 +18,14 @@ case "$1" in
   calibrate)
     mkdir -p /var/lib/gts7xl-spen
     touch /var/lib/gts7xl-spen/calibrating
-    notify_user "Зажмите кнопку стилуса и проведите по столу СТРОГО ВПРАВО, затем отпустите"
+    notify_user "Зажмите кнопку и проведите пером СТРОГО ВПРАВО (~10 см), затем отпустите"
+    ;;
+  sens_up|sens_down)
+    mkdir -p /var/lib/gts7xl-spen
+    CUR=$(cat /var/lib/gts7xl-spen/grip_scale 2>/dev/null || echo "1.00")
+    NEW=$(python3 -c "s=float('$CUR') + (0.15 if '$1'=='sens_up' else -0.15); print(f'{max(0.30, min(2.50, s)):.2f}')")
+    echo "$NEW" > /var/lib/gts7xl-spen/grip_scale
+    notify_user "Чувствительность трекпада: ${NEW}x"
     ;;
   charge)
     notify_user "Зарядка и переподключение S Pen (подождите 15 сек)..."
