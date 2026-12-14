@@ -12,13 +12,13 @@ class SPenIndicator extends PanelMenu.Button {
         const box = new St.BoxLayout({ style_class: 'panel-status-menu-box' });
         this._icon = new St.Icon({
             icon_name: 'document-edit-symbolic',
-            icon_size: 16,
+            icon_size: 14,
             style_class: 'system-status-icon',
         });
         this._label = new St.Label({
             text: '—',
             y_align: Clutter.ActorAlign.CENTER,
-            style: 'font-size: 11pt; margin-left: 3px;',
+            style: 'font-size: 9.5pt; margin-left: 2px;',
         });
         box.add_child(this._icon);
         box.add_child(this._label);
