@@ -6,10 +6,11 @@ inputDevice=mic
 visiblePage=pluginsPage
 
 [StreamOutputs]
-blocklist=Firefox
+blocklist=
 linkToVirtualSource=true
 mostUsedPresets=TabS7Plus_QuadSpeakers
 outputDevice=speakers
+useDefaultOutput=true
 plugins=filter#0,bass_enhancer#0,equalizer#0,stereo_tools#0,limiter#0
 usedPresets=TabS7Plus_QuadSpeakers:1
 visiblePage=pluginsPage
