@@ -32,7 +32,7 @@ grep -q '^\[gts7xl\]' /etc/pacman.conf || cat >> /etc/pacman.conf <<'CONF'
 
 [gts7xl]
 SigLevel = Optional TrustAll
-Server = https://github.com/releases/download/modules
+Server = https://github.com/JeyKul/gts7xl-mainline/releases/download/modules
 CONF
 pacman -Syu --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
 
