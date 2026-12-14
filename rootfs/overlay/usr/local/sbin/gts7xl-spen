@@ -356,7 +356,7 @@ class Pen:
         with open(MODE_FILE, "w") as f:
             f.write(mode)
         print("S Pen mode:", mode, flush=True)
-                titles = {
+        titles = {
             "gestures": ("S Pen: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
             "pointer": ("S Pen: Воздушная указка", "Двигайте пером в воздухе как указкой"),
             "trackpad": ("S Pen: Трекпад (на столе)", "Ведите пером по столу как по графическому планшету"),
@@ -389,13 +389,13 @@ class Pen:
         return True
 
     def gesture_sample(self, data, i):
-        dx, dy, dz = struct.unpack_from("<hhh", data, i + 1)
+        dx, dy = struct.unpack_from("<hh", data, i + 1); dz = struct.unpack_from("<h", data, i + 5)[0] if len(data) >= i + 7 else 0
         mode = self.get_mode()
         if mode in ("pointer", "trackpad"):
             if mode == "trackpad":
                 # Проекция движений пера, наклоненного ~45° к столу, с компенсацией угла хвата (~28°)
                 ang = math.radians(-28.0)
-                hx = dx - 0.35 * dz
+                hx = dx
                 hy = dy
                 px = hx * math.cos(ang) - hy * math.sin(ang)
                 py = hx * math.sin(ang) + hy * math.cos(ang)
