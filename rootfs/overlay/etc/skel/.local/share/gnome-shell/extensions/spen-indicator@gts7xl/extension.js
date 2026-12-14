@@ -16,7 +16,7 @@ export default class SPenIndicatorExtension extends Extension {
         });
         this._indicator.add_child(this._label);
 
-        const toggleItem = new PopupMenu.PopupMenuItem('Переключить: Указка / Жесты');
+        const toggleItem = new PopupMenu.PopupMenuItem('Переключить: Жесты / Указка / Трекпад');
         toggleItem.connect('activate', () => {
             GLib.spawn_command_line_async('sudo -n /usr/local/sbin/gts7xl-spen-ctl toggle');
         });

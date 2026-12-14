@@ -2,7 +2,7 @@
 # S Pen button and air gestures over Bluetooth LE, through BlueZ and uinput.
 # Protocol from LineageOS SPenActions. The pen only advertises for a few
 # seconds after its charging is toggled through the digitizer.
-import fcntl, glob, grp, os, struct, subprocess, time
+import fcntl, math, glob, grp, os, struct, subprocess, time
 
 import dbus
 import dbus.mainloop.glib
@@ -356,8 +356,12 @@ class Pen:
         with open(MODE_FILE, "w") as f:
             f.write(mode)
         print("S Pen mode:", mode, flush=True)
-        title = "S Pen: Режим указки" if mode == "pointer" else "S Pen: Воздушные жесты"
-        body = "Зажмите кнопку для движения курсора" if mode == "pointer" else "Взмахи и кнопка работают как обычно"
+                titles = {
+            "gestures": ("S Pen: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
+            "pointer": ("S Pen: Воздушная указка", "Двигайте пером в воздухе как указкой"),
+            "trackpad": ("S Pen: Трекпад (на столе)", "Ведите пером по столу как по графическому планшету"),
+        }
+        title, body = titles.get(mode, titles["gestures"])
         subprocess.Popen([
             "su", "-", "user", "-c",
             f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2000 -i input-tablet \"{title}\" \"{body}\""
@@ -385,14 +389,29 @@ class Pen:
         return True
 
     def gesture_sample(self, data, i):
-        dx, dy = struct.unpack_from("<hh", data, i + 1)
-        if self.get_mode() == "pointer":
-            speed = (dx * dx + dy * dy) ** 0.5
-            if speed < 3:
-                return
-            gain = min(0.85, 0.40 + speed * 0.0012)
-            self.tx = getattr(self, "tx", 0.0) + dx * gain
-            self.ty = getattr(self, "ty", 0.0) + dy * gain
+        dx, dy, dz = struct.unpack_from("<hhh", data, i + 1)
+        mode = self.get_mode()
+        if mode in ("pointer", "trackpad"):
+            if mode == "trackpad":
+                # Проекция движений пера, наклоненного ~45° к столу, с компенсацией угла хвата (~28°)
+                ang = math.radians(-28.0)
+                hx = dx - 0.35 * dz
+                hy = dy
+                px = hx * math.cos(ang) - hy * math.sin(ang)
+                py = hx * math.sin(ang) + hy * math.cos(ang)
+                speed = (px * px + py * py) ** 0.5
+                if speed < 3:
+                    return
+                gain = min(0.75, 0.34 + speed * 0.0010)
+                mx_in, my_in = px * gain, py * gain
+            else:
+                speed = (dx * dx + dy * dy) ** 0.5
+                if speed < 3:
+                    return
+                gain = min(0.85, 0.40 + speed * 0.0012)
+                mx_in, my_in = dx * gain, dy * gain
+            self.tx = getattr(self, "tx", 0.0) + mx_in
+            self.ty = getattr(self, "ty", 0.0) + my_in
             if not getattr(self, "pump_id", None):
                 self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             self.sx = getattr(self, "sx", 0.0) + abs(dx * gain)
@@ -432,7 +451,7 @@ class Pen:
                 GLib.source_remove(tid)
             def _on_hold():
                 self.hold_timer = None
-                if self.down and not self.gesture and self.get_mode() == "pointer":
+                if self.down and not self.gesture and self.get_mode() in ("pointer", "trackpad"):
                     self.long_fired = True
                     self.last_click = 0
                     self.keys.tap(BTN_RIGHT)
@@ -447,11 +466,13 @@ class Pen:
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.60:
                     self.last_click = 0
-                    new_mode = "gestures" if self.get_mode() == "pointer" else "pointer"
+                    order = ["gestures", "pointer", "trackpad"]
+                    cur = self.get_mode()
+                    new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "pointer"
                     self.set_mode(new_mode)
                 else:
                     self.last_click = now
-                    if self.get_mode() == "pointer":
+                    if self.get_mode() in ("pointer", "trackpad"):
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")

@@ -6,10 +6,14 @@ notify_user() {
 case "$1" in
   toggle)
     M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
-    [ "$M" = "pointer" ] && N="gestures" || N="pointer"
+    case "$M" in
+      gestures|"") N="pointer"; MSG="Воздушная указка" ;;
+      pointer)     N="trackpad"; MSG="Трекпад (на столе)" ;;
+      *)           N="gestures"; MSG="Воздушные жесты" ;;
+    esac
     mkdir -p /var/lib/gts7xl-spen
     echo "$N" > /var/lib/gts7xl-spen/mode
-    [ "$N" = "pointer" ] && notify_user "Режим указки" || notify_user "Воздушные жесты"
+    notify_user "$MSG"
     ;;
   charge)
     notify_user "Зарядка и переподключение S Pen (подождите 15 сек)..."
