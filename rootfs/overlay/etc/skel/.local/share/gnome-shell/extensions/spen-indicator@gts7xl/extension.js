@@ -17,19 +17,19 @@ class SPenIndicator extends PanelMenu.Button {
         this.add_child(this._label);
 
         this.menu.addAction('Переключить: Жесты / Указка / Трекпад', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-ctl toggle');
+            GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl toggle');
         });
         this.menu.addAction('Калибровка трекпада (вправо ~10 см)', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-ctl calibrate');
+            GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl calibrate');
         });
         this.menu.addAction('Чувствительность +', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-ctl sens_up');
+            GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl sens_up');
         });
         this.menu.addAction('Чувствительность −', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-ctl sens_down');
+            GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl sens_down');
         });
         this.menu.addAction('⚡ Зарядить S Pen', () => {
-            GLib.spawn_command_line_async('sudo /usr/local/sbin/gts7xl-spen-ctl charge');
+            GLib.spawn_command_line_async('pkexec /usr/local/sbin/gts7xl-spen-ctl charge');
         });
 
         this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {

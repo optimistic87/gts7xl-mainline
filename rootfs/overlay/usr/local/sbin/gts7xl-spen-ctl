@@ -1,7 +1,13 @@
 #!/bin/bash
 notify_user() {
-  su - user -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 3000 -i input-tablet \"S Pen\" \"$1\" &" >/dev/null 2>&1 || true
+  if [ "$(id -u)" -eq 0 ]; then
+    su - user -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 3000 -i input-tablet \"S Pen\" \"$1\" &" >/dev/null 2>&1 || true
+  else
+    notify-send -t 3000 -i input-tablet "S Pen" "$1" >/dev/null 2>&1 &
+  fi
 }
+
+mkdir -p /var/lib/gts7xl-spen 2>/dev/null || true
 
 case "$1" in
   toggle)
@@ -11,17 +17,14 @@ case "$1" in
       pointer)     N="trackpad"; MSG="Трекпад (на столе)" ;;
       *)           N="gestures"; MSG="Воздушные жесты" ;;
     esac
-    mkdir -p /var/lib/gts7xl-spen
     echo "$N" > /var/lib/gts7xl-spen/mode
     notify_user "$MSG"
     ;;
   calibrate)
-    mkdir -p /var/lib/gts7xl-spen
     touch /var/lib/gts7xl-spen/calibrating
     notify_user "Зажмите кнопку и проведите пером СТРОГО ВПРАВО (~10 см), затем отпустите"
     ;;
   sens_up|sens_down)
-    mkdir -p /var/lib/gts7xl-spen
     M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
     if [ "$M" = "pointer" ]; then PFX="pointer"; LBL="указки"; else PFX="grip"; LBL="трекпада"; fi
     CUR=$(cat /var/lib/gts7xl-spen/${PFX}_scale 2>/dev/null || echo "1.00")
