@@ -116,7 +116,7 @@ def main():
         print("Запустите через sudo: sudo gts7xl-bt-hid")
         sys.exit(1)
     for pid in os.listdir("/proc"):
-        if pid.isdigit() and int(pid) != os.getpid():
+        if pid.isdigit() and int(pid) not in (os.getpid(), os.getppid()):
             try:
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
                     if b"gts7xl-bt-hid" in f.read():
