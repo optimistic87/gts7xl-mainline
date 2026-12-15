@@ -237,7 +237,7 @@ def main():
         except Exception:
             speed = 0.65
 
-    for cmd in (["btmgmt", "--index", "0", "power", "off"], ["btmgmt", "--index", "0", "bredr", "off"], ["btmgmt", "--index", "0", "le", "on"], ["btmgmt", "--index", "0", "power", "on"]):
+    for cmd in (["btmgmt", "--index", "0", "power", "off"], ["btmgmt", "--index", "0", "bredr", "off"], ["btmgmt", "--index", "0", "le", "on"], ["btmgmt", "--index", "0", "bondable", "on"], ["btmgmt", "--index", "0", "pairable", "on"], ["btmgmt", "--index", "0", "power", "on"]):
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["btmgmt", "--index", "0", "bredr", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     set_fast_le_interval()
@@ -247,7 +247,7 @@ def main():
 
     agent = BtAgent(bus, "/gts7xl/ble_agent")
     am = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), "org.bluez.AgentManager1")
-    am.RegisterAgent("/gts7xl/ble_agent", "DisplayYesNo")
+    am.RegisterAgent("/gts7xl/ble_agent", "NoInputNoOutput")
     am.RequestDefaultAgent("/gts7xl/ble_agent")
 
     grabbed = {"on": False}
@@ -275,11 +275,11 @@ def main():
     hid_svc.add_char(Characteristic(bus, 2, "00002a4c-0000-1000-8000-00805f9b34fb", ["write-without-response"], hid_svc, b"\x00"))
     hid_svc.add_char(Characteristic(bus, 3, "00002a4e-0000-1000-8000-00805f9b34fb", ["read", "write-without-response"], hid_svc, b"\x01"))
 
-    kbd_rep = Characteristic(bus, 4, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*8, on_sub)
+    kbd_rep = Characteristic(bus, 4, "00002a4d-0000-1000-8000-00805f9b34fb", ["encrypt-read", "encrypt-notify"], hid_svc, b"\x00"*8, on_sub)
     kbd_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], kbd_rep, b"\x01\x01"))
     hid_svc.add_char(kbd_rep)
 
-    mouse_rep = Characteristic(bus, 5, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*4, on_sub)
+    mouse_rep = Characteristic(bus, 5, "00002a4d-0000-1000-8000-00805f9b34fb", ["encrypt-read", "encrypt-notify"], hid_svc, b"\x00"*4, on_sub)
     mouse_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], mouse_rep, b"\x02\x01"))
     hid_svc.add_char(mouse_rep)
     app.add_service(hid_svc)
