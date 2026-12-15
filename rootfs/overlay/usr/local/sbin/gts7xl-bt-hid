@@ -310,7 +310,7 @@ def main():
     gatt_mgr.RegisterApplication(app.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("GATT:", e, flush=True))
     adv_mgr.RegisterAdvertisement(adv.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("ADV:", e, flush=True))
 
-    st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None, "sx": 0.0, "sy": 0.0, "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0, "touch": False, "fingers": 0, "tstart": 0.0, "ltap": 0.0, "drag": False, "speed": speed}
+    st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None, "sx": 0.0, "sy": 0.0, "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0, "touch": False, "fingers": 0, "tstart": 0.0, "ltap": 0.0, "ltx": 0.0, "drag": False, "speed": speed}
     def send_mouse(dx=0, dy=0, wheel=0):
         btns = st["pbtns"] | st["tbtns"] | (0x01 if st["drag"] else 0x00)
         mouse_rep.send(struct.pack("<Bbbb", btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
@@ -365,14 +365,19 @@ def main():
                     if w != 0: st["sacc"] -= w; send_mouse(0, 0, -w)
                 else:
                     # Адаптивное сглаживание: мягкое на малых скоростях (убирает дрожание) и прямое на быстрых
-                    alpha = min(0.92, 0.48 + d / 28.0)
+                    alpha = min(1.0, 0.78 + d / 16.0)
                     st["sx"] = alpha * rdx + (1.0 - alpha) * st["sx"]
                     st["sy"] = alpha * rdy + (1.0 - alpha) * st["sy"]
                     sd = (st["sx"]*st["sx"] + st["sy"]*st["sy"]) ** 0.5
-                    accel = st["speed"] * (0.65 + 1.35 * (min(sd, 45.0) / 45.0) ** 1.15)
+                    accel = st["speed"] * (0.70 + 1.30 * (min(sd, 45.0) / 45.0) ** 1.15)
                     st["rx"] += st["sx"] * accel; st["ry"] += st["sy"] * accel
                     mx, my = int(st["rx"]), int(st["ry"]); st["rx"] -= mx; st["ry"] -= my
                     st["pdx"] += mx; st["pdy"] += my
+                    now = time.monotonic()
+                    if (st["pdx"] or st["pdy"]) and (now - st["ltx"] >= 0.006):
+                        send_mouse(st["pdx"], st["pdy"], 0)
+                        st["pdx"] = st["pdy"] = 0
+                        st["ltx"] = now
                 rdx = rdy = 0
         return True
 
