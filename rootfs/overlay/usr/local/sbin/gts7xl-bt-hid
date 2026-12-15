@@ -180,7 +180,7 @@ def set_le_only_daemon(enable):
     subprocess.run(["systemctl", "restart", "bluetooth"], check=False)
     time.sleep(1.5)
     if enable:
-        for k, v in (("conn_min_interval", "6"), ("conn_max_interval", "12"), ("conn_latency", "0")):
+        for k, v in (("conn_min_interval", "6"), ("conn_max_interval", "6"), ("conn_latency", "0")):
             try:
                 with open(f"/sys/kernel/debug/bluetooth/hci0/{k}", "w") as f: f.write(v)
             except Exception: pass
@@ -284,7 +284,7 @@ def main():
     gatt_mgr.RegisterApplication(app.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("GATT:", e, flush=True))
     adv_mgr.RegisterAdvertisement(adv.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("ADV:", e, flush=True))
 
-    st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None, "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0, "touch": False, "fingers": 0, "tstart": 0.0, "ltap": 0.0, "drag": False, "speed": speed}
+    st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None, "sx": 0.0, "sy": 0.0, "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0, "touch": False, "fingers": 0, "tstart": 0.0, "ltap": 0.0, "drag": False, "speed": speed}
     def send_mouse(dx=0, dy=0, wheel=0):
         btns = st["pbtns"] | st["tbtns"] | (0x01 if st["drag"] else 0x00)
         mouse_rep.send(struct.pack("<Bbbb", btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
@@ -311,7 +311,7 @@ def main():
             if ev.type == ecodes.EV_KEY:
                 if ev.code == ecodes.BTN_TOUCH:
                     if ev.value == 1:
-                        st["touch"] = True; st["tstart"] = time.monotonic(); st["dist"] = st["sacc"] = 0.0; st["fingers"] = max(st["fingers"], 1)
+                        st["touch"] = True; st["tstart"] = time.monotonic(); st["dist"] = st["sacc"] = st["sx"] = st["sy"] = 0.0; st["fingers"] = max(st["fingers"], 1)
                         if st["tstart"] - st["ltap"] < 0.25: st["drag"] = True; send_mouse()
                     else:
                         if st["pdx"] or st["pdy"]: send_mouse(st["pdx"], st["pdy"], 0); st["pdx"] = st["pdy"] = 0
@@ -338,8 +338,13 @@ def main():
                     st["sacc"] += rdy * 0.04; w = int(st["sacc"])
                     if w != 0: st["sacc"] -= w; send_mouse(0, 0, -w)
                 else:
-                    accel = st["speed"] * (0.75 + min(d / 35.0, 1.3))
-                    st["rx"] += rdx * accel; st["ry"] += rdy * accel
+                    # Адаптивное сглаживание: мягкое на малых скоростях (убирает дрожание) и прямое на быстрых
+                    alpha = min(0.92, 0.48 + d / 28.0)
+                    st["sx"] = alpha * rdx + (1.0 - alpha) * st["sx"]
+                    st["sy"] = alpha * rdy + (1.0 - alpha) * st["sy"]
+                    sd = (st["sx"]*st["sx"] + st["sy"]*st["sy"]) ** 0.5
+                    accel = st["speed"] * (0.65 + 1.35 * (min(sd, 45.0) / 45.0) ** 1.15)
+                    st["rx"] += st["sx"] * accel; st["ry"] += st["sy"] * accel
                     mx, my = int(st["rx"]), int(st["ry"]); st["rx"] -= mx; st["ry"] -= my
                     st["pdx"] += mx; st["pdy"] += my
                 rdx = rdy = 0
@@ -349,9 +354,9 @@ def main():
         if st["pdx"] or st["pdy"]: send_mouse(st["pdx"], st["pdy"], 0); st["pdx"] = st["pdy"] = 0
         return True
 
-    GLib.io_add_watch(kbd.fd, GLib.IO_IN, on_kbd)
-    if tp: GLib.io_add_watch(tp.fd, GLib.IO_IN, on_tp)
-    GLib.timeout_add(16, flush_mouse)
+    GLib.io_add_watch(kbd.fd, GLib.PRIORITY_HIGH, GLib.IO_IN, on_kbd)
+    if tp: GLib.io_add_watch(tp.fd, GLib.PRIORITY_HIGH, GLib.IO_IN, on_tp)
+    GLib.timeout_add(8, flush_mouse, priority=GLib.PRIORITY_HIGH)
     print("\n=== ЧИСТЫЙ BLE HID ГОТОВ: подключитесь к Tab S7+ KBD на телефоне (выход: Ctrl+Alt+Esc) ===\n", flush=True)
     try: loop.run()
     except KeyboardInterrupt: pass
