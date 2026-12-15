@@ -21,7 +21,7 @@ case "$1" in
     notify_user "$MSG"
     ;;
   calibrate)
-    touch /var/lib/gts7xl-spen/calibrating
+    echo 1 > /var/lib/gts7xl-spen/calibrating
     notify_user "Зажмите кнопку и проведите пером СТРОГО ВПРАВО (~10 см), затем отпустите"
     ;;
   sens_up|sens_down)

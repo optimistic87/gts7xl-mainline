@@ -424,7 +424,7 @@ class Pen:
     def get_cal(self, mode):
         prefix = "pointer" if mode == "pointer" else "grip"
         ang = 0.0 if mode == "pointer" else -25.0
-        scale = 1.0
+        sx = sy = 1.0
         try:
             with open(f"/var/lib/gts7xl-spen/{prefix}_angle") as f:
                 ang = float(f.read().strip())
@@ -432,24 +432,34 @@ class Pen:
             pass
         try:
             with open(f"/var/lib/gts7xl-spen/{prefix}_scale") as f:
-                scale = float(f.read().strip())
+                sx = sy = float(f.read().strip())
         except Exception:
             pass
-        return ang, scale
+        try:
+            with open(f"/var/lib/gts7xl-spen/{prefix}_scale_x") as f:
+                sx = float(f.read().strip())
+        except Exception:
+            pass
+        try:
+            with open(f"/var/lib/gts7xl-spen/{prefix}_scale_y") as f:
+                sy = float(f.read().strip())
+        except Exception:
+            pass
+        return ang, sx, sy
 
     def _get_cached_cfg(self):
         now = time.monotonic()
         if now - getattr(self, "_cfg_ts", 0.0) > 0.25:
             m = self.get_mode()
-            ang, scale = self.get_cal(m) if m in ("pointer", "trackpad") else (0.0, 1.0)
+            ang, sx, sy = self.get_cal(m) if m in ("pointer", "trackpad") else (0.0, 1.0, 1.0)
             cal = os.path.exists("/var/lib/gts7xl-spen/calibrating")
-            self._cfg_cache = (m, ang, scale, cal)
+            self._cfg_cache = (m, ang, sx, sy, cal)
             self._cfg_ts = now
         return self._cfg_cache
 
     def gesture_sample(self, data, i):
         dx, dy = struct.unpack_from("<hh", data, i + 1)
-        mode, deg, scale, is_cal = self._get_cached_cfg()
+        mode, deg, scale_x, scale_y, is_cal = self._get_cached_cfg()
         if is_cal:
             self.cal_dx = getattr(self, "cal_dx", 0.0) + dx
             self.cal_dy = getattr(self, "cal_dy", 0.0) + dy
@@ -463,11 +473,11 @@ class Pen:
             speed = (px * px + py * py) ** 0.5
             if speed < 1.2:
                 return
-            # Плавная кривая: мягкая микроточность на малых скоростях и ровное ускорение на больших
             norm = min(speed / 250.0, 1.5)
             base = 0.26 if mode == "trackpad" else 0.30
-            gain = (base + 0.42 * (norm ** 1.15)) * scale
-            mx_in, my_in = px * gain, py * gain
+            base_gain = base + 0.42 * (norm ** 1.15)
+            mx_in = px * base_gain * scale_x
+            my_in = py * base_gain * scale_y
             self.tx = getattr(self, "tx", 0.0) + mx_in
             self.ty = getattr(self, "ty", 0.0) + my_in
             if not getattr(self, "pump_id", None):
@@ -516,29 +526,50 @@ class Pen:
                 return False
             self.hold_timer = GLib.timeout_add(550, _on_hold)
         elif kind == 0:
-            if os.path.exists("/var/lib/gts7xl-spen/calibrating"):
+            cal_path = "/var/lib/gts7xl-spen/calibrating"
+            if os.path.exists(cal_path):
                 try:
-                    os.remove("/var/lib/gts7xl-spen/calibrating")
+                    with open(cal_path) as f:
+                        step = f.read().strip() or "1"
                 except OSError:
-                    pass
+                    step = "1"
                 cdx = getattr(self, "cal_dx", 0.0)
                 cdy = getattr(self, "cal_dy", 0.0)
                 self.cal_dx = self.cal_dy = 0.0
                 dist = (cdx * cdx + cdy * cdy) ** 0.5
                 if dist > 40:
-                    cur_mode = self.get_mode()
-                    target_mode = "pointer" if cur_mode == "pointer" else "trackpad"
-                    prefix = "pointer" if target_mode == "pointer" else "grip"
-                    label = "Указка" if target_mode == "pointer" else "Трекпад"
-                    deg = -math.degrees(math.atan2(cdy, cdx))
-                    scale = max(0.35, min(2.2, 2800.0 / dist))
-                    with open(f"/var/lib/gts7xl-spen/{prefix}_angle", "w") as f:
-                        f.write(f"{deg:.1f}")
-                    with open(f"/var/lib/gts7xl-spen/{prefix}_scale", "w") as f:
-                        f.write(f"{scale:.2f}")
-                    with open(MODE_FILE, "w") as f:
-                        f.write(target_mode)
-                    update_status(None, f"S Pen: {label} откалибрована", f"Угол: {deg:.1f}°, чувствительность: {scale:.2f}x")
+                    if step == "1":
+                        deg1 = -math.degrees(math.atan2(cdy, cdx))
+                        sx = max(0.35, min(2.2, 2800.0 / dist))
+                        self.cal_step1 = (deg1, sx)
+                        with open(cal_path, "w") as f:
+                            f.write("2")
+                        self._cfg_ts = 0.0
+                        update_status(None, "S Pen: Шаг 2 из 2", "Теперь зажмите кнопку и проведите стилусом ВНИЗ (↓)")
+                    else:
+                        try:
+                            os.remove(cal_path)
+                        except OSError:
+                            pass
+                        self._cfg_ts = 0.0
+                        deg1, sx = getattr(self, "cal_step1", (0.0, 1.0))
+                        deg2 = (90.0 - math.degrees(math.atan2(cdy, cdx)) + 180.0) % 360.0 - 180.0
+                        r1, r2 = math.radians(deg1), math.radians(deg2)
+                        deg = math.degrees(math.atan2(math.sin(r1) + math.sin(r2), math.cos(r1) + math.cos(r2)))
+                        sy = max(0.35, min(2.2, 1752.0 / dist))
+                        cur_mode = self.get_mode()
+                        target_mode = "pointer" if cur_mode == "pointer" else "trackpad"
+                        prefix = "pointer" if target_mode == "pointer" else "grip"
+                        label = "Указка" if target_mode == "pointer" else "Трекпад"
+                        with open(f"/var/lib/gts7xl-spen/{prefix}_angle", "w") as f:
+                            f.write(f"{deg:.1f}")
+                        with open(f"/var/lib/gts7xl-spen/{prefix}_scale_x", "w") as f:
+                            f.write(f"{sx:.2f}")
+                        with open(f"/var/lib/gts7xl-spen/{prefix}_scale_y", "w") as f:
+                            f.write(f"{sy:.2f}")
+                        with open(MODE_FILE, "w") as f:
+                            f.write(target_mode)
+                        update_status(None, f"S Pen: {label} откалибрована", f"Угол: {deg:.1f}°, X: {sx:.2f}x, Y: {sy:.2f}x")
                 self.down = False
                 self.gesture = False
                 return
