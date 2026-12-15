@@ -18,12 +18,12 @@ pacman-key --populate archlinuxarm
 pacman -Rdd --noconfirm linux-aarch64 || true
 DESKTOP=${DESKTOP:-gnome}
 BASE="networkmanager pipewire pipewire-pulse pipewire-alsa pipewire-jack wireplumber gst-plugin-pipewire bluez bluez-utils alsa-utils mesa swh-plugins easyeffects lsp-plugins-lv2 calf mda.lv2 rnnoise sudo psmisc python python-dbus python-cairo iio-sensor-proxy python-gobject gtk4 libcamera libcamera-tools gst-plugin-libcamera gst-plugin-gtk4 gst-plugins-base gst-plugins-good gst-python v4l-utils vulkan-icd-loader vulkan-freedreno vulkan-tools linux-firmware libgpiod geoclue libnotify tuned tuned-ppd btrfs-progs cryptsetup"
-GNOME="gdm gnome-shell gnome-session gnome-settings-daemon gnome-control-center gnome-console gnome-text-editor gnome-system-monitor nautilus gnome-keyring gvfs xdg-desktop-portal-gnome adwaita-fonts"
+GNOME="gdm gnome-shell gnome-session gnome-settings-daemon gnome-control-center gnome-console gnome-text-editor gnome-system-monitor nautilus gnome-keyring gvfs xdg-desktop-portal-gnome adwaita-fonts gnome-shell-extension-dash-to-panel"
 case "$DESKTOP" in
 gnome) PKGS="$GNOME"; DM=gdm ;;
 kde) PKGS="plasma-desktop plasma-nm plasma-pa bluedevil kscreen konsole dolphin sddm"; DM=sddm ;;
 kde-mobile) PKGS="plasma-mobile plasma-keyboard plasma-nm plasma-pa bluedevil konsole dolphin sddm"; DM=sddm ;;
-phosh) PKGS="phosh phoc squeekboard gdm gnome-control-center gnome-console nautilus gnome-keyring adwaita-fonts"; DM=gdm ;;
+phosh) PKGS="phosh phoc squeekboard gdm gnome-control-center gnome-console nautilus gnome-keyring adwaita-fonts gnome-shell-extension-dash-to-panel"; DM=gdm ;;
 *) echo "unknown desktop $DESKTOP"; exit 1 ;;
 esac
 # Optional kernel modules, see modules-repo/ in the project. Before the

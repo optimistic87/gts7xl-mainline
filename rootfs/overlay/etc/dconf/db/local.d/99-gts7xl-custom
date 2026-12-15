@@ -1,0 +1,13 @@
+[org/gnome/shell]
+enabled-extensions=['spen-indicator@gts7xl', 'dash-to-panel@jderose9.github.com', 'flashlight@gts7xl', 'dim@gts7xl']
+
+[org/gnome/desktop/peripherals/touchpad]
+send-events='enabled'
+tap-to-click=true
+
+[org/gnome/desktop/input-sources]
+sources=[('xkb', 'us'), ('xkb', 'ru')]
+xkb-options=@as []
+
+[org/gnome/desktop/wm/keybindings]
+switch-input-source=['<Super>space', '<Alt>Shift_L', '<Shift>Alt_L']
