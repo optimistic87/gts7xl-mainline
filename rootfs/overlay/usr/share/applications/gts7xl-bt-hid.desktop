@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Bluetooth-клавиатура (Tab S7+)
+Comment=Передать чехол-клавиатуру и тачпад по Bluetooth на телефон, iPad или ТВ
+Icon=input-keyboard
+Exec=sudo /usr/local/sbin/gts7xl-bt-hid
+Terminal=true
+Categories=Utility;System;
