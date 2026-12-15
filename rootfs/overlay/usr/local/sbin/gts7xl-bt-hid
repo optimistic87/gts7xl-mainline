@@ -202,6 +202,9 @@ def set_le_only_daemon(enable):
         for p in (dropin, cfg):
             if os.path.exists(p): os.remove(p)
     subprocess.run(["systemctl", "daemon-reload"], check=False)
+    if not enable:
+        subprocess.run(["bluetoothctl", "disconnect"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(0.5)
     subprocess.run(["systemctl", "restart", "bluetooth"], check=False)
     time.sleep(1.5)
     if enable:
@@ -269,7 +272,6 @@ def main():
                 kbd.grab()
                 if tp: tp.grab()
                 grabbed["on"] = True
-                GLib.timeout_add(300, lambda: (request_fast_ble_params(bus), False)[1])
                 print("Телефон подключён по чистому BLE (запрошен интервал 7.5-11 мс)!", flush=True)
             except Exception: pass
         elif not active and grabbed["on"]:
