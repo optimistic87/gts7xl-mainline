@@ -217,8 +217,7 @@ def main():
     try:
         c_ctrl, addr = s_ctrl.accept()
         c_intr, _ = s_intr.accept()
-        c_intr.setblocking(False); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, 6)
-        set_no_sniff(0, True)
+        c_intr.setblocking(False); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, 6); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 256)
         print(f"Подключено: {addr[0]}!", flush=True)
         kbd.grab()
         if tp: tp.grab()
@@ -270,7 +269,6 @@ def main():
                     if ev.type == ecodes.EV_KEY:
                         if ev.code == ecodes.BTN_TOUCH:
                             if ev.value == 1:
-                                set_no_sniff(0, True)
                                 touching = True
                                 touch_start = time.monotonic()
                                 move_dist = scroll_acc = 0.0
@@ -331,7 +329,7 @@ def main():
                         raw_dx = raw_dy = 0
 
             now = time.monotonic()
-            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.016):
+            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.025):
                 if send_mouse(pend_dx, pend_dy, 0):
                     pend_dx = pend_dy = 0
                     last_send = now
