@@ -46,6 +46,7 @@ funcs() {
 	debug) echo "ncm.0 acm.0" ;;
 	network) echo ncm.0 ;;
 	serial) echo acm.0 ;;
+	hid) echo "hid.0 hid.1" ;;
 	none) echo "" ;;
 	*) return 1 ;;
 	esac
@@ -63,6 +64,18 @@ gadget() {
 	done
 	for f in $want; do
 		mkdir -p $G/functions/$f
+		if [ "$f" = "hid.0" ] && [ ! -s "$G/functions/hid.0/report_desc" ]; then
+			echo 1 > $G/functions/hid.0/protocol
+			echo 1 > $G/functions/hid.0/subclass
+			echo 8 > $G/functions/hid.0/report_length
+			printf '\x05\x01\x09\x06\xa1\x01\x05\x07\x19\xe0\x29\xe7\x15\x00\x25\x01\x75\x01\x95\x08\x81\x02\x95\x01\x75\x08\x81\x01\x95\x05\x75\x01\x05\x08\x19\x01\x29\x05\x91\x02\x95\x01\x75\x03\x91\x01\x95\x06\x75\x08\x15\x00\x25\x65\x05\x07\x19\x00\x29\x65\x81\x00\xc0' > $G/functions/hid.0/report_desc
+		fi
+		if [ "$f" = "hid.1" ] && [ ! -s "$G/functions/hid.1/report_desc" ]; then
+			echo 2 > $G/functions/hid.1/protocol
+			echo 1 > $G/functions/hid.1/subclass
+			echo 4 > $G/functions/hid.1/report_length
+			printf '\x05\x01\x09\x02\xa1\x01\x09\x01\xa1\x00\x05\x09\x19\x01\x29\x03\x15\x00\x25\x01\x95\x03\x75\x01\x81\x02\x95\x01\x75\x05\x81\x01\x05\x01\x09\x30\x09\x31\x09\x38\x15\x81\x25\x7f\x75\x08\x95\x03\x81\x06\xc0\xc0' > $G/functions/hid.1/report_desc
+		fi
 		ln -s $G/functions/$f $G/configs/c.1/
 	done
 	mkdir -p "${STATE%/*}" && echo "$1" > $STATE

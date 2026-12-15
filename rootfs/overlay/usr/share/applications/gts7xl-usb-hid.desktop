@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=USB-клавиатура (Tab S7+)
+Comment=Передать чехол-клавиатуру и тачпад по кабелю USB-C (1 мс)
+Icon=input-keyboard
+Exec=sudo /usr/local/sbin/gts7xl-usb-hid
+Terminal=true
+Categories=Utility;System;

@@ -1,0 +1,175 @@
+#!/usr/bin/python3
+import os, select, struct, subprocess, sys, time
+import evdev
+from evdev import ecodes
+
+MOD_MAP = {
+    ecodes.KEY_LEFTCTRL: 0x01, ecodes.KEY_LEFTSHIFT: 0x02,
+    ecodes.KEY_LEFTALT: 0x04,  ecodes.KEY_LEFTMETA: 0x08,
+    ecodes.KEY_RIGHTCTRL: 0x10, ecodes.KEY_RIGHTSHIFT: 0x20,
+    ecodes.KEY_RIGHTALT: 0x40,  ecodes.KEY_RIGHTMETA: 0x80,
+}
+
+KEY_MAP = {
+    ecodes.KEY_A: 0x04, ecodes.KEY_B: 0x05, ecodes.KEY_C: 0x06, ecodes.KEY_D: 0x07,
+    ecodes.KEY_E: 0x08, ecodes.KEY_F: 0x09, ecodes.KEY_G: 0x0A, ecodes.KEY_H: 0x0B,
+    ecodes.KEY_I: 0x0C, ecodes.KEY_J: 0x0D, ecodes.KEY_K: 0x0E, ecodes.KEY_L: 0x0F,
+    ecodes.KEY_M: 0x10, ecodes.KEY_N: 0x11, ecodes.KEY_O: 0x12, ecodes.KEY_P: 0x13,
+    ecodes.KEY_Q: 0x14, ecodes.KEY_R: 0x15, ecodes.KEY_S: 0x16, ecodes.KEY_T: 0x17,
+    ecodes.KEY_U: 0x18, ecodes.KEY_V: 0x19, ecodes.KEY_W: 0x1A, ecodes.KEY_X: 0x1B,
+    ecodes.KEY_Y: 0x1C, ecodes.KEY_Z: 0x1D,
+    ecodes.KEY_1: 0x1E, ecodes.KEY_2: 0x1F, ecodes.KEY_3: 0x20, ecodes.KEY_4: 0x21,
+    ecodes.KEY_5: 0x22, ecodes.KEY_6: 0x23, ecodes.KEY_7: 0x24, ecodes.KEY_8: 0x25,
+    ecodes.KEY_9: 0x26, ecodes.KEY_0: 0x27,
+    ecodes.KEY_ENTER: 0x28, ecodes.KEY_ESC: 0x29, ecodes.KEY_BACKSPACE: 0x2A,
+    ecodes.KEY_TAB: 0x2B, ecodes.KEY_SPACE: 0x2C, ecodes.KEY_MINUS: 0x2D,
+    ecodes.KEY_EQUAL: 0x2E, ecodes.KEY_LEFTBRACE: 0x2F, ecodes.KEY_RIGHTBRACE: 0x30,
+    ecodes.KEY_BACKSLASH: 0x31, ecodes.KEY_SEMICOLON: 0x33, ecodes.KEY_APOSTROPHE: 0x34,
+    ecodes.KEY_GRAVE: 0x35, ecodes.KEY_COMMA: 0x36, ecodes.KEY_DOT: 0x37,
+    ecodes.KEY_SLASH: 0x38, ecodes.KEY_CAPSLOCK: 0x39,
+    ecodes.KEY_F1: 0x3A, ecodes.KEY_F2: 0x3B, ecodes.KEY_F3: 0x3C, ecodes.KEY_F4: 0x3D,
+    ecodes.KEY_F5: 0x3E, ecodes.KEY_F6: 0x3F, ecodes.KEY_F7: 0x40, ecodes.KEY_F8: 0x41,
+    ecodes.KEY_F9: 0x42, ecodes.KEY_F10: 0x43, ecodes.KEY_F11: 0x44, ecodes.KEY_F12: 0x45,
+    ecodes.KEY_INSERT: 0x49, ecodes.KEY_HOME: 0x4A, ecodes.KEY_PAGEUP: 0x4B,
+    ecodes.KEY_DELETE: 0x4C, ecodes.KEY_END: 0x4D, ecodes.KEY_PAGEDOWN: 0x4E,
+    ecodes.KEY_RIGHT: 0x4F, ecodes.KEY_LEFT: 0x50, ecodes.KEY_DOWN: 0x51, ecodes.KEY_UP: 0x52,
+}
+
+def find_devices():
+    kbd = tp = None
+    for path in evdev.list_devices():
+        d = evdev.InputDevice(path)
+        if "Book Cover Keyboard" in d.name: kbd = d
+        elif "Book Cover Touchpad" in d.name: tp = d
+    return kbd, tp
+
+def main():
+    if os.geteuid() != 0:
+        print("Запустите через sudo: sudo gts7xl-usb-hid")
+        sys.exit(1)
+    kbd, tp = find_devices()
+    if not kbd:
+        print("Чехол-клавиатура не найдена!")
+        sys.exit(1)
+
+    subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "hid"], check=False)
+    for _ in range(20):
+        if os.path.exists("/dev/hidg0") and os.path.exists("/dev/hidg1"):
+            break
+        time.sleep(0.1)
+
+    if not os.path.exists("/dev/hidg0"):
+        print("Устройство /dev/hidg0 не создано: нужно пересобрать ядро с CONFIG_USB_CONFIGFS_F_HID=y.")
+        subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "debug"], check=False)
+        input("Нажмите Enter для выхода...")
+        sys.exit(1)
+
+    speed_file = "/var/lib/gts7xl-bt-hid/speed"
+    try:
+        with open(speed_file) as f: speed = float(f.read().strip())
+    except Exception:
+        speed = 0.65
+
+    fd_kbd = os.open("/dev/hidg0", os.O_RDWR | os.O_NONBLOCK)
+    fd_mse = os.open("/dev/hidg1", os.O_RDWR | os.O_NONBLOCK)
+
+    print(f"\n=== USB-C HID АКТИВЕН (1000 Гц / 1 мс, скорость {speed:.2f}x) ===", flush=True)
+    print("Подключите кабель USB-C к телефону / ПК / ТВ. Выход: Ctrl + Alt + Esc\n", flush=True)
+
+    try:
+        kbd.grab()
+        if tp: tp.grab()
+        mods = pbtns = tbtns = fingers = 0
+        keys = []
+        lx = ly = None
+        sx = sy = rx = ry = sacc = dist = 0.0
+        touch = drag = False
+        tstart = ltap = 0.0
+
+        def send_mouse(dx=0, dy=0, wheel=0):
+            btns = pbtns | tbtns | (0x01 if drag else 0x00)
+            try:
+                os.write(fd_mse, struct.pack("<Bbbb", btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
+            except BlockingIOError:
+                pass
+
+        inputs = [kbd.fd] + ([tp.fd] if tp else [])
+        while True:
+            r, _, _ = select.select(inputs, [], [], 0.05)
+            if kbd.fd in r:
+                for ev in kbd.read():
+                    if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
+                        if ev.code in MOD_MAP:
+                            mods = (mods | MOD_MAP[ev.code]) if ev.value == 1 else (mods & ~MOD_MAP[ev.code])
+                        elif ev.code in KEY_MAP:
+                            hc = KEY_MAP[ev.code]
+                            if ev.value == 1 and hc not in keys and len(keys) < 6: keys.append(hc)
+                            elif ev.value == 0 and hc in keys: keys.remove(hc)
+                        if (mods & 0x05) == 0x05 and 0x29 in keys:
+                            raise KeyboardInterrupt
+                        if (mods & 0x05) == 0x05 and ev.value == 1 and ev.code in (ecodes.KEY_EQUAL, ecodes.KEY_MINUS):
+                            speed = max(0.20, min(2.00, speed + (0.10 if ev.code == ecodes.KEY_EQUAL else -0.10)))
+                            os.makedirs(os.path.dirname(speed_file), exist_ok=True)
+                            with open(speed_file, "w") as f: f.write(f"{speed:.2f}")
+                            print(f"Скорость тачпада: {speed:.2f}x", flush=True)
+                        try:
+                            os.write(fd_kbd, bytes([mods, 0x00] + (keys + [0]*6)[:6]))
+                        except BlockingIOError:
+                            pass
+
+            if tp and tp.fd in r:
+                rdx = rdy = 0
+                for ev in tp.read():
+                    if ev.type == ecodes.EV_KEY:
+                        if ev.code == ecodes.BTN_TOUCH:
+                            if ev.value == 1:
+                                touch = True; tstart = time.monotonic(); dist = sacc = sx = sy = 0.0; fingers = max(fingers, 1)
+                                if tstart - ltap < 0.25: drag = True; send_mouse()
+                            else:
+                                dur = time.monotonic() - tstart
+                                if drag: drag = False; send_mouse()
+                                elif dur < 0.24 and dist < 18.0:
+                                    tbtns = 0x02 if fingers >= 2 else 0x01; send_mouse(); tbtns = 0; send_mouse()
+                                    if fingers == 1: ltap = time.monotonic()
+                                touch = False; fingers = 0; lx = ly = None
+                        elif ev.code == ecodes.BTN_TOOL_DOUBLETAP and ev.value == 1: fingers = max(fingers, 2)
+                        elif ev.code == ecodes.BTN_LEFT:
+                            pbtns = (pbtns | (0x02 if fingers >= 2 else 0x01)) if ev.value == 1 else (pbtns & ~0x03)
+                            send_mouse()
+                    elif ev.type == ecodes.EV_ABS and touch:
+                        if ev.code == ecodes.ABS_MT_POSITION_X:
+                            if lx is not None: rdx += (ev.value - lx)
+                            lx = ev.value
+                        elif ev.code == ecodes.ABS_MT_POSITION_Y:
+                            if ly is not None: rdy += (ev.value - ly)
+                            ly = ev.value
+                    elif ev.type == ecodes.EV_SYN and ev.value == 0 and (rdx or rdy):
+                        d = (rdx*rdx + rdy*rdy) ** 0.5; dist += d
+                        if fingers >= 2:
+                            sacc += rdy * 0.04; w = int(sacc)
+                            if w != 0: sacc -= w; send_mouse(0, 0, -w)
+                        else:
+                            alpha = min(1.0, 0.80 + d / 16.0)
+                            sx = alpha * rdx + (1.0 - alpha) * sx
+                            sy = alpha * rdy + (1.0 - alpha) * sy
+                            sd = (sx*sx + sy*sy) ** 0.5
+                            accel = speed * (0.70 + 1.30 * (min(sd, 45.0) / 45.0) ** 1.15)
+                            rx += sx * accel; ry += sy * accel
+                            mx, my = int(rx), int(ry); rx -= mx; ry -= my
+                            if mx or my: send_mouse(mx, my, 0)
+                        rdx = rdy = 0
+    except (KeyboardInterrupt, OSError):
+        pass
+    finally:
+        for d in (kbd, tp):
+            if d:
+                try: d.ungrab()
+                except Exception: pass
+        for fd in (fd_kbd, fd_mse):
+            try: os.close(fd)
+            except Exception: pass
+        subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "debug"], check=False)
+        print("Клавиатура и режим USB-C возвращены планшету!", flush=True)
+
+if __name__ == "__main__":
+    main()
