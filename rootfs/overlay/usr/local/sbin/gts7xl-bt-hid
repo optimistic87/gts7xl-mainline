@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-import os, struct, subprocess, sys, time
+import os, socket, struct, subprocess, sys, time
 import dbus, dbus.mainloop.glib, dbus.service
 from gi.repository import GLib
 import evdev
@@ -163,6 +163,31 @@ class BtAgent(dbus.service.Object):
     @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
     def Cancel(self): pass
 
+def request_fast_ble_params(bus):
+    try:
+        om = dbus.Interface(bus.get_object(BLUEZ, "/"), "org.freedesktop.DBus.ObjectManager")
+        for path, ifaces in om.GetManagedObjects().items():
+            dev = ifaces.get("org.bluez.Device1")
+            if dev and dev.get("Connected"):
+                addr = str(dev["Address"])
+                atype = 2 if str(dev.get("AddressType", "public")) == "random" else 1
+                s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_L2CAP)
+                s.setblocking(False)
+                try:
+                    s.connect((addr, 0, atype, 5))
+                except BlockingIOError:
+                    pass
+                time.sleep(0.05)
+                # L2CAP Signaling (CID 5): Code=0x12 (Conn Param Update Req), ID=1, Len=8, min=6(7.5ms), max=9(11.25ms), lat=0, timeout=200
+                pkt = struct.pack("<BBHHHHH", 0x12, 1, 8, 6, 9, 0, 200)
+                try:
+                    s.send(pkt)
+                except Exception:
+                    pass
+                s.close()
+    except Exception:
+        pass
+
 def set_le_only_daemon(enable):
     dropin_dir = "/run/systemd/system/bluetooth.service.d"
     dropin = f"{dropin_dir}/ble-hid.conf"
@@ -244,7 +269,8 @@ def main():
                 kbd.grab()
                 if tp: tp.grab()
                 grabbed["on"] = True
-                print("Телефон подключён по чистому BLE! Клавиатура и тачпад активны.", flush=True)
+                GLib.timeout_add(300, lambda: (request_fast_ble_params(bus), False)[1])
+                print("Телефон подключён по чистому BLE (запрошен интервал 7.5-11 мс)!", flush=True)
             except Exception: pass
         elif not active and grabbed["on"]:
             for d in (kbd, tp):
