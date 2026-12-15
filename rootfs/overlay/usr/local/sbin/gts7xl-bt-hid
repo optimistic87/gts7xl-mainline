@@ -116,6 +116,21 @@ class HidProfile(dbus.service.Object):
     @dbus.service.method("org.bluez.Profile1", in_signature="o", out_signature="")
     def RequestDisconnection(self, path): pass
 
+def set_no_sniff(hci_dev=0, active_only=False):
+    try:
+        s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
+        s.bind((hci_dev,))
+        # Write Default Link Policy (0x080F): 0x0001 = разрешить только Role Switch, запретить Sniff Mode (0x0004)
+        s.send(struct.pack("<BHBH", 0x01, 0x080F, 2, 0x0001))
+        if active_only:
+            # Перебираем типичные ACL handle (1..32) и выводим активное соединение из Sniff Mode (0x0804)
+            for h in range(1, 33):
+                s.send(struct.pack("<BHBHH", 0x01, 0x080D, 4, h, 0x0001))
+                s.send(struct.pack("<BHBH", 0x01, 0x0804, 2, h))
+        s.close()
+    except Exception:
+        pass
+
 def set_bt_hid_mode(enable):
     dropin_dir = "/run/systemd/system/bluetooth.service.d"
     dropin = f"{dropin_dir}/hid-peripheral.conf"
@@ -193,6 +208,7 @@ def main():
     s_ctrl.listen(1); s_intr.listen(1)
 
     am.RequestDefaultAgent("/gts7xl/bt_agent")
+    set_no_sniff(0, False)
     print(f"\n=== ГОТОВО: подключитесь к Tab S7+ Keyboard (скорость: {speed:.2f}x) ===", flush=True)
     print("Тап = ЛКМ | Тап 2 пальцами = ПКМ | 2 пальца вверх/вниз = скролл", flush=True)
     print("Ctrl+Alt+= / Ctrl+Alt+- = скорость | Ctrl+Alt+Esc = выход\n", flush=True)
@@ -202,6 +218,7 @@ def main():
         c_ctrl, addr = s_ctrl.accept()
         c_intr, _ = s_intr.accept()
         c_intr.setblocking(False); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, 6)
+        set_no_sniff(0, True)
         print(f"Подключено: {addr[0]}!", flush=True)
         kbd.grab()
         if tp: tp.grab()
@@ -313,7 +330,7 @@ def main():
                         raw_dx = raw_dy = 0
 
             now = time.monotonic()
-            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.028):
+            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.016):
                 if send_mouse(pend_dx, pend_dy, 0):
                     pend_dx = pend_dy = 0
                     last_send = now
