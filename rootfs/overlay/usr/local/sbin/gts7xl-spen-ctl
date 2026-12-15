@@ -29,23 +29,23 @@ case "$1" in
     if [ "$M" = "pointer" ]; then PFX="pointer"; LBL="указки"; else PFX="grip"; LBL="трекпада"; fi
     DELTA="0.20"
     [[ "$1" == "sens_down" || "$1" == "slower" ]] && DELTA="-0.20"
-    RES=$(python3 -c "
-import os
-d = '/var/lib/gts7xl-spen'
+    RES=$(python3 -c '
+import os, sys
+d = "/var/lib/gts7xl-spen"
 os.makedirs(d, exist_ok=True)
-delta = float('$DELTA')
+pfx, delta = sys.argv[1], float(sys.argv[2])
 vals = []
-for axis in ('x', 'y'):
-    fp = f'{d}/$PFX' + f'_scale_{axis}'
+for axis in ("x", "y"):
+    fp = f"{d}/{pfx}_scale_{axis}"
     try: v = float(open(fp).read().strip())
     except Exception:
-        try: v = float(open(f'{d}/$PFX' + '_scale').read().strip())
+        try: v = float(open(f"{d}/{pfx}_scale").read().strip())
         except Exception: v = 1.0
     v = max(0.25, min(5.00, v + delta))
-    open(fp, 'w').write(f'{v:.2f}')
-    vals.append(f'{v:.2f}x')
-print(f'X: {vals[0]}, Y: {vals[1]}')
-")
+    with open(fp, "w") as f: f.write(f"{v:.2f}")
+    vals.append(f"{v:.2f}x")
+print(f"X: {vals[0]}, Y: {vals[1]}")
+' "$PFX" "$DELTA")
     notify_user "Чувствительность ${LBL}: ${RES}"
     ;;
   charge)
