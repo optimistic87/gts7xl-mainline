@@ -5,8 +5,7 @@ import evdev
 from evdev import ecodes
 
 HID_UUID = "00001124-0000-1000-8000-00805f9b34fb"
-PSM_CTRL = 17
-PSM_INTR = 19
+PSM_CTRL, PSM_INTR = 17, 19
 
 HID_DESCRIPTOR = bytes([
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
@@ -107,10 +106,8 @@ def find_devices():
     kbd = tp = None
     for path in evdev.list_devices():
         d = evdev.InputDevice(path)
-        if "Book Cover Keyboard" in d.name:
-            kbd = d
-        elif "Book Cover Touchpad" in d.name:
-            tp = d
+        if "Book Cover Keyboard" in d.name: kbd = d
+        elif "Book Cover Touchpad" in d.name: tp = d
     return kbd, tp
 
 def main():
@@ -121,7 +118,18 @@ def main():
     if not kbd:
         print("Чехол-клавиатура не найдена!")
         sys.exit(1)
-    print("Перевод Bluetooth в режим беспроводной клавиатуры (Tab S7+ Keyboard)...")
+
+    os.makedirs("/var/lib/gts7xl-bt-hid", exist_ok=True)
+    speed_file = "/var/lib/gts7xl-bt-hid/speed"
+    if len(sys.argv) > 1:
+        speed = float(sys.argv[1])
+        with open(speed_file, "w") as f: f.write(f"{speed:.2f}")
+    else:
+        try:
+            with open(speed_file) as f: speed = float(f.read().strip())
+        except Exception:
+            speed = 0.65
+
     set_bt_hid_mode(True)
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
@@ -129,16 +137,19 @@ def main():
     pm = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.ProfileManager1")
     pm.RegisterProfile("/gts7xl/bt_hid", HID_UUID, {"ServiceRecord": make_sdp_record(), "Role": "server", "RequireAuthentication": False, "RequireAuthorization": False})
     for cmd in (["bluetoothctl", "power", "on"], ["bluetoothctl", "system-alias", "Tab S7+ Keyboard"], ["btmgmt", "--index", "0", "class", "0x05", "0x40"], ["bluetoothctl", "pairable", "on"], ["bluetoothctl", "discoverable", "on"]):
-        subprocess.run(cmd, stdout=subprocess.DEVNULL)
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     s_ctrl = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
     s_intr = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
-    s_ctrl.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s_intr.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    for s in (s_ctrl, s_intr): s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s_ctrl.bind((socket.BDADDR_ANY, PSM_CTRL))
     s_intr.bind((socket.BDADDR_ANY, PSM_INTR))
-    s_ctrl.listen(1)
-    s_intr.listen(1)
-    print("\n=== ГОТОВО: подключитесь по Bluetooth к Tab S7+ Keyboard (выход: Ctrl+Alt+Esc) ===\n", flush=True)
+    s_ctrl.listen(1); s_intr.listen(1)
+
+    print(f"\n=== ГОТОВО: подключитесь к Tab S7+ Keyboard (скорость: {speed:.2f}x) ===", flush=True)
+    print("Тап = ЛКМ | Тап 2 пальцами = ПКМ | 2 пальца вверх/вниз = скролл", flush=True)
+    print("Ctrl+Alt+= / Ctrl+Alt+- = скорость | Ctrl+Alt+Esc = выход\n", flush=True)
+
     c_ctrl = c_intr = None
     try:
         c_ctrl, addr = s_ctrl.accept()
@@ -146,10 +157,20 @@ def main():
         print(f"Подключено: {addr[0]}!", flush=True)
         kbd.grab()
         if tp: tp.grab()
-        mods = mouse_btns = fingers = 0
+
+        mods = phys_btns = tap_btns = 0
         pressed_keys = []
         last_x = last_y = None
+        rx = ry = scroll_acc = move_dist = 0.0
         touching = False
+        max_fingers = 0
+        touch_start = last_tap_time = 0.0
+        dragging = False
+
+        def send_mouse(dx=0, dy=0, wheel=0):
+            btns = phys_btns | tap_btns | (0x01 if dragging else 0x00)
+            c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
+
         inputs = [kbd.fd] + ([tp.fd] if tp else [])
         while True:
             r, _, _ = select.select(inputs, [], [], 0.05)
@@ -162,29 +183,77 @@ def main():
                             hc = KEY_MAP[ev.code]
                             if ev.value == 1 and hc not in pressed_keys and len(pressed_keys) < 6: pressed_keys.append(hc)
                             elif ev.value == 0 and hc in pressed_keys: pressed_keys.remove(hc)
+                        # Ctrl + Alt + Esc -> выход
                         if (mods & 0x05) == 0x05 and 0x29 in pressed_keys: raise KeyboardInterrupt
+                        # Ctrl + Alt + = / - -> регулировка скорости тачпада
+                        if (mods & 0x05) == 0x05 and ev.value == 1 and ev.code in (ecodes.KEY_EQUAL, ecodes.KEY_MINUS):
+                            speed = max(0.20, min(2.00, speed + (0.10 if ev.code == ecodes.KEY_EQUAL else -0.10)))
+                            with open(speed_file, "w") as f: f.write(f"{speed:.2f}")
+                            print(f"Скорость тачпада: {speed:.2f}x", flush=True)
                         c_intr.send(bytes([0xA1, 0x01, mods, 0x00] + (pressed_keys + [0]*6)[:6]))
+
             if tp and tp.fd in r:
-                dx = dy = wheel = 0
+                raw_dx = raw_dy = 0
                 for ev in tp.read():
                     if ev.type == ecodes.EV_KEY:
                         if ev.code == ecodes.BTN_TOUCH:
-                            touching = (ev.value == 1)
-                            if not touching: last_x = last_y = None
-                        elif ev.code == ecodes.BTN_TOOL_DOUBLETAP: fingers = 2 if ev.value == 1 else 1
-                        elif ev.code == ecodes.BTN_LEFT: mouse_btns = (mouse_btns | (0x02 if fingers == 2 else 0x01)) if ev.value == 1 else (mouse_btns & ~0x03)
+                            if ev.value == 1:
+                                touching = True
+                                touch_start = time.monotonic()
+                                move_dist = scroll_acc = 0.0
+                                max_fingers = max(max_fingers, 1)
+                                if touch_start - last_tap_time < 0.25:
+                                    dragging = True
+                                    send_mouse()
+                            else:
+                                dur = time.monotonic() - touch_start
+                                if dragging:
+                                    dragging = False
+                                    send_mouse()
+                                elif dur < 0.24 and move_dist < 18.0:
+                                    tap_btns = 0x02 if max_fingers >= 2 else 0x01
+                                    send_mouse()
+                                    tap_btns = 0
+                                    send_mouse()
+                                    if max_fingers == 1:
+                                        last_tap_time = time.monotonic()
+                                touching = False
+                                max_fingers = 0
+                                last_x = last_y = None
+                        elif ev.code == ecodes.BTN_TOOL_DOUBLETAP and ev.value == 1:
+                            max_fingers = max(max_fingers, 2)
+                        elif ev.code == ecodes.BTN_TOOL_TRIPLETAP and ev.value == 1:
+                            max_fingers = max(max_fingers, 3)
+                        elif ev.code == ecodes.BTN_LEFT:
+                            if ev.value == 1: phys_btns |= (0x02 if max_fingers >= 2 else 0x01)
+                            else: phys_btns &= ~0x03
+                            send_mouse()
                     elif ev.type == ecodes.EV_ABS and touching:
                         if ev.code == ecodes.ABS_MT_POSITION_X:
-                            if last_x is not None: dx += int((ev.value - last_x) * 0.45)
+                            if last_x is not None: raw_dx += (ev.value - last_x)
                             last_x = ev.value
                         elif ev.code == ecodes.ABS_MT_POSITION_Y:
-                            if last_y is not None: dy += int((ev.value - last_y) * 0.45)
+                            if last_y is not None: raw_dy += (ev.value - last_y)
                             last_y = ev.value
-                    elif ev.type == ecodes.EV_SYN and (dx or dy or ev.value == 0):
-                        if fingers == 2 and abs(dy) > 2: wheel, dx, dy = (-1 if dy > 0 else 1), 0, 0
-                        dx, dy = max(-127, min(127, dx)), max(-127, min(127, dy))
-                        if dx or dy or wheel or mouse_btns: c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, mouse_btns, dx, dy, wheel))
-                        dx = dy = wheel = 0
+                    elif ev.type == ecodes.EV_SYN and ev.value == 0 and (raw_dx != 0 or raw_dy != 0):
+                        dist = (raw_dx*raw_dx + raw_dy*raw_dy) ** 0.5
+                        move_dist += dist
+                        if max_fingers >= 2:
+                            scroll_acc += raw_dy * 0.04
+                            w = int(scroll_acc)
+                            if w != 0:
+                                scroll_acc -= w
+                                send_mouse(0, 0, -w)
+                        else:
+                            # Плавное ускорение как в libinput
+                            accel = speed * (0.75 + min(dist / 35.0, 1.3))
+                            rx += raw_dx * accel
+                            ry += raw_dy * accel
+                            mx, my = int(rx), int(ry)
+                            rx -= mx; ry -= my
+                            if mx != 0 or my != 0:
+                                send_mouse(mx, my, 0)
+                        raw_dx = raw_dy = 0
     except (KeyboardInterrupt, BrokenPipeError, OSError):
         pass
     finally:
