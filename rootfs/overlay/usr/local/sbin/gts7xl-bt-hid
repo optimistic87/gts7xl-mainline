@@ -95,7 +95,7 @@ class Service(dbus.service.Object):
     def add_char(self, c):
         self.chars.append(c)
     def get_properties(self):
-        return {GATT_SVC: {"UUID": self.uuid, "Primary": self.primary, "Characteristics": dbus.Array([c.path for c in self.chars], signature="o")}}
+        return {GATT_SVC: {"UUID": dbus.String(self.uuid), "Primary": dbus.Boolean(self.primary), "Characteristics": dbus.Array([dbus.ObjectPath(c.path) for c in self.chars], signature="o")}}
 
 class Characteristic(dbus.service.Object):
     def __init__(self, bus, idx, uuid, flags, service, value=b"", on_notify=None):
@@ -111,7 +111,7 @@ class Characteristic(dbus.service.Object):
     def add_desc(self, d):
         self.descs.append(d)
     def get_properties(self):
-        return {GATT_CHR: {"Service": self.service.path, "UUID": self.uuid, "Flags": self.flags, "Descriptors": dbus.Array([d.path for d in self.descs], signature="o")}}
+        return {GATT_CHR: {"Service": dbus.ObjectPath(self.service.path), "UUID": dbus.String(self.uuid), "Flags": dbus.Array([dbus.String(f) for f in self.flags], signature="s"), "Descriptors": dbus.Array([dbus.ObjectPath(d.path) for d in self.descs], signature="o")}}
     @dbus.service.method(GATT_CHR, in_signature="a{sv}", out_signature="ay")
     def ReadValue(self, options):
         return self.value
@@ -144,7 +144,7 @@ class Descriptor(dbus.service.Object):
         self.value = dbus.Array([dbus.Byte(b) for b in value], signature="y")
         super().__init__(bus, self.path)
     def get_properties(self):
-        return {GATT_DSC: {"Characteristic": self.char.path, "UUID": self.uuid, "Flags": self.flags}}
+        return {GATT_DSC: {"Characteristic": dbus.ObjectPath(self.char.path), "UUID": dbus.String(self.uuid), "Flags": dbus.Array([dbus.String(f) for f in self.flags], signature="s")}}
     @dbus.service.method(GATT_DSC, in_signature="a{sv}", out_signature="ay")
     def ReadValue(self, options):
         return self.value
@@ -293,8 +293,8 @@ def main():
     adv_mgr = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez/hci0"), LE_ADV_MGR)
     adv = Advertisement(bus)
 
-    gatt_mgr.RegisterApplication(app.path, {})
-    adv_mgr.RegisterAdvertisement(adv.path, {})
+    gatt_mgr.RegisterApplication(app.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("GATT err:", e, flush=True))
+    adv_mgr.RegisterAdvertisement(adv.path, {}, reply_handler=lambda: None, error_handler=lambda e: print("ADV err:", e, flush=True))
 
     st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None,
           "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0,
