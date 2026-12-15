@@ -1,14 +1,21 @@
 #!/usr/bin/python3
-import os, select, socket, struct, subprocess, sys, time
-import threading, dbus, dbus.mainloop.glib, dbus.service
+import os, struct, subprocess, sys, time
+import dbus, dbus.mainloop.glib, dbus.service
 from gi.repository import GLib
 import evdev
 from evdev import ecodes
 
-HID_UUID = "00001124-0000-1000-8000-00805f9b34fb"
-PSM_CTRL, PSM_INTR = 17, 19
+BLUEZ = "org.bluez"
+GATT_MGR = "org.bluez.GattManager1"
+LE_ADV_MGR = "org.bluez.LEAdvertisingManager1"
+GATT_SVC = "org.bluez.GattService1"
+GATT_CHR = "org.bluez.GattCharacteristic1"
+GATT_DSC = "org.bluez.GattDescriptor1"
+LE_ADV = "org.bluez.LEAdvertisement1"
+PROPS = "org.freedesktop.DBus.Properties"
 
 HID_DESCRIPTOR = bytes([
+    # Report ID 1: Keyboard
     0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
     0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
     0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
@@ -16,6 +23,7 @@ HID_DESCRIPTOR = bytes([
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65,
     0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
     0xC0,
+    # Report ID 2: Mouse
     0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x02,
     0x09, 0x01, 0xA1, 0x00,
     0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01,
@@ -59,90 +67,135 @@ KEY_MAP = {
     ecodes.KEY_RIGHT: 0x4F, ecodes.KEY_LEFT: 0x50, ecodes.KEY_DOWN: 0x51, ecodes.KEY_UP: 0x52,
 }
 
-def make_sdp_record():
-    desc_hex = HID_DESCRIPTOR.hex()
-    return f"""<?xml version="1.0" encoding="UTF-8" ?>
-<record>
-  <attribute id="0x0001"><sequence><uuid value="0x1124"/></sequence></attribute>
-  <attribute id="0x0004"><sequence>
-    <sequence><uuid value="0x0100"/><uint16 value="0x0011"/></sequence>
-    <sequence><uuid value="0x0011"/></sequence>
-  </sequence></attribute>
-  <attribute id="0x0005"><sequence><uuid value="0x1002"/></sequence></attribute>
-  <attribute id="0x000d"><sequence><sequence>
-    <sequence><uuid value="0x0100"/><uint16 value="0x0013"/></sequence>
-    <sequence><uuid value="0x0011"/></sequence>
-  </sequence></sequence></attribute>
-  <attribute id="0x0100"><text value="Tab S7+ Keyboard"/></attribute>
-  <attribute id="0x0202"><uint8 value="0x40"/></attribute>
-  <attribute id="0x0206"><sequence><sequence>
-    <uint8 value="0x22"/><text encoding="hex" value="{desc_hex}"/>
-  </sequence></sequence></attribute>
-  <attribute id="0x0209"><boolean value="false"/></attribute>
-  <attribute id="0x020d"><boolean value="true"/></attribute>
-</record>"""
+class Application(dbus.service.Object):
+    def __init__(self, bus):
+        self.path = "/gts7xl/ble_hid"
+        self.services = []
+        super().__init__(bus, self.path)
+    def add_service(self, svc):
+        self.services.append(svc)
+    @dbus.service.method("org.freedesktop.DBus.ObjectManager", out_signature="a{oa{sa{sv}}}")
+    def GetManagedObjects(self):
+        resp = {}
+        for s in self.services:
+            resp[s.path] = s.get_properties()
+            for c in s.chars:
+                resp[c.path] = c.get_properties()
+                for d in c.descs:
+                    resp[d.path] = d.get_properties()
+        return resp
+
+class Service(dbus.service.Object):
+    def __init__(self, bus, idx, uuid, primary=True):
+        self.path = f"/gts7xl/ble_hid/service{idx}"
+        self.uuid = uuid
+        self.primary = primary
+        self.chars = []
+        super().__init__(bus, self.path)
+    def add_char(self, c):
+        self.chars.append(c)
+    def get_properties(self):
+        return {GATT_SVC: {"UUID": self.uuid, "Primary": self.primary, "Characteristics": dbus.Array([c.path for c in self.chars], signature="o")}}
+
+class Characteristic(dbus.service.Object):
+    def __init__(self, bus, idx, uuid, flags, service, value=b"", on_notify=None):
+        self.path = f"{service.path}/char{idx}"
+        self.uuid = uuid
+        self.flags = flags
+        self.service = service
+        self.value = dbus.Array([dbus.Byte(b) for b in value], signature="y")
+        self.notifying = False
+        self.on_notify = on_notify
+        self.descs = []
+        super().__init__(bus, self.path)
+    def add_desc(self, d):
+        self.descs.append(d)
+    def get_properties(self):
+        return {GATT_CHR: {"Service": self.service.path, "UUID": self.uuid, "Flags": self.flags, "Descriptors": dbus.Array([d.path for d in self.descs], signature="o")}}
+    @dbus.service.method(GATT_CHR, in_signature="a{sv}", out_signature="ay")
+    def ReadValue(self, options):
+        return self.value
+    @dbus.service.method(GATT_CHR, in_signature="aya{sv}", out_signature="")
+    def WriteValue(self, value, options):
+        self.value = value
+    @dbus.service.method(GATT_CHR, in_signature="", out_signature="")
+    def StartNotify(self):
+        self.notifying = True
+        if self.on_notify: self.on_notify(True)
+    @dbus.service.method(GATT_CHR, in_signature="", out_signature="")
+    def StopNotify(self):
+        self.notifying = False
+        if self.on_notify: self.on_notify(False)
+    @dbus.service.signal(PROPS, signature="sa{sv}as")
+    def PropertiesChanged(self, interface, changed, invalidated):
+        pass
+    def send(self, raw_bytes):
+        if not self.notifying:
+            return
+        self.value = dbus.Array([dbus.Byte(b) for b in raw_bytes], signature="y")
+        self.PropertiesChanged(GATT_CHR, {"Value": self.value}, [])
+
+class Descriptor(dbus.service.Object):
+    def __init__(self, bus, idx, uuid, flags, char, value):
+        self.path = f"{char.path}/desc{idx}"
+        self.uuid = uuid
+        self.flags = flags
+        self.char = char
+        self.value = dbus.Array([dbus.Byte(b) for b in value], signature="y")
+        super().__init__(bus, self.path)
+    def get_properties(self):
+        return {GATT_DSC: {"Characteristic": self.char.path, "UUID": self.uuid, "Flags": self.flags}}
+    @dbus.service.method(GATT_DSC, in_signature="a{sv}", out_signature="ay")
+    def ReadValue(self, options):
+        return self.value
+
+class Advertisement(dbus.service.Object):
+    def __init__(self, bus):
+        self.path = "/gts7xl/ble_adv"
+        super().__init__(bus, self.path)
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, interface):
+        return {
+            "Type": "peripheral",
+            "ServiceUUIDs": dbus.Array(["00001812-0000-1000-8000-00805f9b34fb"], signature="s"),
+            "Appearance": dbus.UInt16(0x03C0),
+            "LocalName": "Tab S7+ Keyboard",
+            "Discoverable": dbus.Boolean(True),
+        }
+    @dbus.service.method(LE_ADV, in_signature="", out_signature="")
+    def Release(self):
+        pass
 
 class BtAgent(dbus.service.Object):
     def _trust(self, device):
         try:
             bus = dbus.SystemBus()
-            props = dbus.Interface(bus.get_object("org.bluez", device), "org.freedesktop.DBus.Properties")
+            props = dbus.Interface(bus.get_object(BLUEZ, device), PROPS)
             props.Set("org.bluez.Device1", "Trusted", True)
         except Exception:
             pass
     @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
     def RequestConfirmation(self, device, passkey):
-        print(f"Автоподтверждение кода сопряжения: {passkey:06d}", flush=True)
+        print(f"Подтверждение BLE-сопряжения: {passkey:06d}", flush=True)
         self._trust(device)
-        return
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
     def RequestAuthorization(self, device):
         self._trust(device)
-        return
     @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
     def AuthorizeService(self, device, uuid):
         self._trust(device)
-        return
     @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
     def Release(self): pass
     @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
     def Cancel(self): pass
 
-class HidProfile(dbus.service.Object):
-    @dbus.service.method("org.bluez.Profile1", in_signature="", out_signature="")
-    def Release(self): pass
-    @dbus.service.method("org.bluez.Profile1", in_signature="oha{sv}", out_signature="")
-    def NewConnection(self, path, fd, props): pass
-    @dbus.service.method("org.bluez.Profile1", in_signature="o", out_signature="")
-    def RequestDisconnection(self, path): pass
-
-def set_no_sniff(hci_dev=0, active_only=False):
-    try:
-        s = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI)
-        s.bind((hci_dev,))
-        # Write Default Link Policy (0x080F): 0x0001 = разрешить только Role Switch, запретить Sniff Mode (0x0004)
-        s.send(struct.pack("<BHBH", 0x01, 0x080F, 2, 0x0001))
-        if active_only:
-            # Перебираем типичные ACL handle (1..32) и выводим активное соединение из Sniff Mode (0x0804)
-            for h in range(1, 33):
-                s.send(struct.pack("<BHBHH", 0x01, 0x080D, 4, h, 0x0001))
-                s.send(struct.pack("<BHBH", 0x01, 0x0804, 2, h))
-        s.close()
-    except Exception:
-        pass
-
-def set_bt_hid_mode(enable):
-    dropin_dir = "/run/systemd/system/bluetooth.service.d"
-    dropin = f"{dropin_dir}/hid-peripheral.conf"
-    if enable:
-        os.makedirs(dropin_dir, exist_ok=True)
-        with open(dropin, "w") as f:
-            f.write("[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=input,a2dp,avrcp,network\n")
-    elif os.path.exists(dropin):
-        os.remove(dropin)
-    subprocess.run(["systemctl", "daemon-reload"], check=False)
-    subprocess.run(["systemctl", "restart", "bluetooth"], check=False)
-    time.sleep(1.5)
+def set_fast_le_interval():
+    for k, v in (("conn_min_interval", "6"), ("conn_max_interval", "12"), ("conn_latency", "0")):
+        try:
+            with open(f"/sys/kernel/debug/bluetooth/hci0/{k}", "w") as f:
+                f.write(v)
+        except Exception:
+            pass
 
 def find_devices():
     kbd = tp = None
@@ -159,11 +212,10 @@ def main():
     pid_file = "/run/gts7xl-bt-hid.pid"
     if os.path.exists(pid_file):
         try:
-            with open(pid_file) as f:
-                old_pid = int(f.read().strip())
+            with open(pid_file) as f: old_pid = int(f.read().strip())
             if old_pid != os.getpid():
                 os.kill(old_pid, 15)
-                time.sleep(0.3)
+                time.sleep(0.2)
         except Exception:
             pass
     with open(pid_file, "w") as f:
@@ -185,167 +237,178 @@ def main():
         except Exception:
             speed = 0.65
 
-    set_bt_hid_mode(True)
+    set_fast_le_interval()
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
-    threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
-    agent = BtAgent(bus, "/gts7xl/bt_agent")
-    am = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.AgentManager1")
-    am.RegisterAgent("/gts7xl/bt_agent", "DisplayYesNo")
-    am.RequestDefaultAgent("/gts7xl/bt_agent")
-    threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
-    profile = HidProfile(bus, "/gts7xl/bt_hid")
-    pm = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.ProfileManager1")
-    pm.RegisterProfile("/gts7xl/bt_hid", HID_UUID, {"ServiceRecord": make_sdp_record(), "Role": "server", "RequireAuthentication": False, "RequireAuthorization": False})
-    for cmd in (["bluetoothctl", "power", "on"], ["bluetoothctl", "system-alias", "Tab S7+ Keyboard"], ["btmgmt", "--index", "0", "class", "0x05", "0x40"], ["bluetoothctl", "pairable", "on"], ["bluetoothctl", "discoverable", "on"]):
-        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    loop = GLib.MainLoop()
 
-    s_ctrl = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
-    s_intr = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
-    for s in (s_ctrl, s_intr): s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    s_ctrl.bind((socket.BDADDR_ANY, PSM_CTRL))
-    s_intr.bind((socket.BDADDR_ANY, PSM_INTR))
-    s_ctrl.listen(1); s_intr.listen(1)
+    agent = BtAgent(bus, "/gts7xl/ble_agent")
+    am = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), "org.bluez.AgentManager1")
+    am.RegisterAgent("/gts7xl/ble_agent", "DisplayYesNo")
+    am.RequestDefaultAgent("/gts7xl/ble_agent")
 
-    am.RequestDefaultAgent("/gts7xl/bt_agent")
-    set_no_sniff(0, False)
-    print(f"\n=== ГОТОВО: подключитесь к Tab S7+ Keyboard (скорость: {speed:.2f}x) ===", flush=True)
-    print("Тап = ЛКМ | Тап 2 пальцами = ПКМ | 2 пальца вверх/вниз = скролл", flush=True)
-    print("Ctrl+Alt+= / Ctrl+Alt+- = скорость | Ctrl+Alt+Esc = выход\n", flush=True)
-
-    c_ctrl = c_intr = None
-    try:
-        c_ctrl, addr = s_ctrl.accept()
-        c_intr, _ = s_intr.accept()
-        c_intr.setblocking(False); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, 6); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 256)
-        print(f"Подключено: {addr[0]}!", flush=True)
-        kbd.grab()
-        if tp: tp.grab()
-
-        mods = phys_btns = tap_btns = 0
-        pressed_keys = []
-        last_x = last_y = None
-        rx = ry = scroll_acc = move_dist = 0.0
-        pend_dx = pend_dy = 0
-        last_send = 0.0
-        touching = False
-        max_fingers = 0
-        touch_start = last_tap_time = 0.0
-        dragging = False
-
-        def send_mouse(dx=0, dy=0, wheel=0):
-            btns = phys_btns | tap_btns | (0x01 if dragging else 0x00)
+    grabbed = {"on": False}
+    def on_sub(active):
+        if active and not grabbed["on"]:
             try:
-                c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
-                return True
-            except BlockingIOError:
-                return False
+                kbd.grab()
+                if tp: tp.grab()
+                grabbed["on"] = True
+                print("Телефон подключён по BLE! Клавиатура и тачпад активны (7.5-15 мс).", flush=True)
+            except Exception:
+                pass
+        elif not active and grabbed["on"]:
+            for d in (kbd, tp):
+                if d:
+                    try: d.ungrab()
+                    except Exception: pass
+            grabbed["on"] = False
+            print("Телефон отключён, клавиатура возвращена планшету.", flush=True)
 
-        inputs = [kbd.fd] + ([tp.fd] if tp else [])
-        while True:
-            r, _, _ = select.select(inputs, [], [], 0.015)
-            if kbd.fd in r:
-                for ev in kbd.read():
-                    if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
-                        if ev.code in MOD_MAP:
-                            mods = (mods | MOD_MAP[ev.code]) if ev.value == 1 else (mods & ~MOD_MAP[ev.code])
-                        elif ev.code in KEY_MAP:
-                            hc = KEY_MAP[ev.code]
-                            if ev.value == 1 and hc not in pressed_keys and len(pressed_keys) < 6: pressed_keys.append(hc)
-                            elif ev.value == 0 and hc in pressed_keys: pressed_keys.remove(hc)
-                        if (mods & 0x05) == 0x05 and 0x29 in pressed_keys: raise KeyboardInterrupt
-                        if (mods & 0x05) == 0x05 and ev.value == 1 and ev.code in (ecodes.KEY_EQUAL, ecodes.KEY_MINUS):
-                            speed = max(0.20, min(2.00, speed + (0.10 if ev.code == ecodes.KEY_EQUAL else -0.10)))
-                            with open(speed_file, "w") as f: f.write(f"{speed:.2f}")
-                            print(f"Скорость тачпада: {speed:.2f}x", flush=True)
-                        try:
-                            c_intr.send(bytes([0xA1, 0x01, mods, 0x00] + (pressed_keys + [0]*6)[:6]))
-                        except BlockingIOError:
-                            pass
+    app = Application(bus)
+    hid_svc = Service(bus, 0, "00001812-0000-1000-8000-00805f9b34fb", True)
+    hid_svc.add_char(Characteristic(bus, 0, "00002a4a-0000-1000-8000-00805f9b34fb", ["read"], hid_svc, b"\x11\x01\x00\x02"))
+    hid_svc.add_char(Characteristic(bus, 1, "00002a4b-0000-1000-8000-00805f9b34fb", ["read"], hid_svc, HID_DESCRIPTOR))
+    hid_svc.add_char(Characteristic(bus, 2, "00002a4c-0000-1000-8000-00805f9b34fb", ["write-without-response"], hid_svc, b"\x00"))
+    hid_svc.add_char(Characteristic(bus, 3, "00002a4e-0000-1000-8000-00805f9b34fb", ["read", "write-without-response"], hid_svc, b"\x01"))
 
-            if tp and tp.fd in r:
-                raw_dx = raw_dy = 0
-                for ev in tp.read():
-                    if ev.type == ecodes.EV_KEY:
-                        if ev.code == ecodes.BTN_TOUCH:
-                            if ev.value == 1:
-                                touching = True
-                                touch_start = time.monotonic()
-                                move_dist = scroll_acc = 0.0
-                                max_fingers = max(max_fingers, 1)
-                                if touch_start - last_tap_time < 0.25:
-                                    dragging = True
-                                    send_mouse()
-                            else:
-                                if pend_dx or pend_dy:
-                                    send_mouse(pend_dx, pend_dy, 0)
-                                    pend_dx = pend_dy = 0
-                                dur = time.monotonic() - touch_start
-                                if dragging:
-                                    dragging = False
-                                    send_mouse()
-                                elif dur < 0.24 and move_dist < 18.0:
-                                    tap_btns = 0x02 if max_fingers >= 2 else 0x01
-                                    send_mouse()
-                                    tap_btns = 0
-                                    send_mouse()
-                                    if max_fingers == 1:
-                                        last_tap_time = time.monotonic()
-                                touching = False
-                                max_fingers = 0
-                                last_x = last_y = None
-                        elif ev.code == ecodes.BTN_TOOL_DOUBLETAP and ev.value == 1:
-                            max_fingers = max(max_fingers, 2)
-                        elif ev.code == ecodes.BTN_TOOL_TRIPLETAP and ev.value == 1:
-                            max_fingers = max(max_fingers, 3)
-                        elif ev.code == ecodes.BTN_LEFT:
-                            if ev.value == 1: phys_btns |= (0x02 if max_fingers >= 2 else 0x01)
-                            else: phys_btns &= ~0x03
+    kbd_rep = Characteristic(bus, 4, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*8, on_sub)
+    kbd_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], kbd_rep, b"\x01\x01"))
+    hid_svc.add_char(kbd_rep)
+
+    mouse_rep = Characteristic(bus, 5, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*4, on_sub)
+    mouse_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], mouse_rep, b"\x02\x01"))
+    hid_svc.add_char(mouse_rep)
+    app.add_service(hid_svc)
+
+    bat_svc = Service(bus, 1, "0000180f-0000-1000-8000-00805f9b34fb", True)
+    bat_svc.add_char(Characteristic(bus, 0, "00002a19-0000-1000-8000-00805f9b34fb", ["read", "notify"], bat_svc, b"\x64"))
+    app.add_service(bat_svc)
+
+    dis_svc = Service(bus, 2, "0000180a-0000-1000-8000-00805f9b34fb", True)
+    dis_svc.add_char(Characteristic(bus, 0, "00002a50-0000-1000-8000-00805f9b34fb", ["read"], dis_svc, b"\x02\x4c\x05\x65\x02\x00\x01"))
+    app.add_service(dis_svc)
+
+    gatt_mgr = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez/hci0"), GATT_MGR)
+    adv_mgr = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez/hci0"), LE_ADV_MGR)
+    adv = Advertisement(bus)
+
+    gatt_mgr.RegisterApplication(app.path, {})
+    adv_mgr.RegisterAdvertisement(adv.path, {})
+
+    st = {"mods": 0, "keys": [], "pbtns": 0, "tbtns": 0, "lx": None, "ly": None,
+          "rx": 0.0, "ry": 0.0, "pdx": 0, "pdy": 0, "sacc": 0.0, "dist": 0.0,
+          "touch": False, "fingers": 0, "tstart": 0.0, "ltap": 0.0, "drag": False, "speed": speed}
+
+    def send_mouse(dx=0, dy=0, wheel=0):
+        btns = st["pbtns"] | st["tbtns"] | (0x01 if st["drag"] else 0x00)
+        mouse_rep.send(struct.pack("<Bbbb", btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
+
+    def on_kbd(fd, cond):
+        for ev in kbd.read():
+            if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
+                if ev.code in MOD_MAP:
+                    st["mods"] = (st["mods"] | MOD_MAP[ev.code]) if ev.value == 1 else (st["mods"] & ~MOD_MAP[ev.code])
+                elif ev.code in KEY_MAP:
+                    hc = KEY_MAP[ev.code]
+                    if ev.value == 1 and hc not in st["keys"] and len(st["keys"]) < 6: st["keys"].append(hc)
+                    elif ev.value == 0 and hc in st["keys"]: st["keys"].remove(hc)
+                if (st["mods"] & 0x05) == 0x05 and 0x29 in st["keys"]:
+                    loop.quit()
+                    return False
+                if (st["mods"] & 0x05) == 0x05 and ev.value == 1 and ev.code in (ecodes.KEY_EQUAL, ecodes.KEY_MINUS):
+                    st["speed"] = max(0.20, min(2.00, st["speed"] + (0.10 if ev.code == ecodes.KEY_EQUAL else -0.10)))
+                    with open(speed_file, "w") as f: f.write(f"{st['speed']:.2f}")
+                    print(f"Скорость тачпада: {st['speed']:.2f}x", flush=True)
+                kbd_rep.send(bytes([st["mods"], 0x00] + (st["keys"] + [0]*6)[:6]))
+        return True
+
+    def on_tp(fd, cond):
+        rdx = rdy = 0
+        for ev in tp.read():
+            if ev.type == ecodes.EV_KEY:
+                if ev.code == ecodes.BTN_TOUCH:
+                    if ev.value == 1:
+                        st["touch"] = True
+                        st["tstart"] = time.monotonic()
+                        st["dist"] = st["sacc"] = 0.0
+                        st["fingers"] = max(st["fingers"], 1)
+                        if st["tstart"] - st["ltap"] < 0.25:
+                            st["drag"] = True
                             send_mouse()
-                    elif ev.type == ecodes.EV_ABS and touching:
-                        if ev.code == ecodes.ABS_MT_POSITION_X:
-                            if last_x is not None: raw_dx += (ev.value - last_x)
-                            last_x = ev.value
-                        elif ev.code == ecodes.ABS_MT_POSITION_Y:
-                            if last_y is not None: raw_dy += (ev.value - last_y)
-                            last_y = ev.value
-                    elif ev.type == ecodes.EV_SYN and ev.value == 0 and (raw_dx != 0 or raw_dy != 0):
-                        dist = (raw_dx*raw_dx + raw_dy*raw_dy) ** 0.5
-                        move_dist += dist
-                        if max_fingers >= 2:
-                            scroll_acc += raw_dy * 0.04
-                            w = int(scroll_acc)
-                            if w != 0:
-                                scroll_acc -= w
-                                send_mouse(0, 0, -w)
-                        else:
-                            accel = speed * (0.75 + min(dist / 35.0, 1.3))
-                            rx += raw_dx * accel
-                            ry += raw_dy * accel
-                            mx, my = int(rx), int(ry)
-                            rx -= mx; ry -= my
-                            pend_dx += mx
-                            pend_dy += my
-                        raw_dx = raw_dy = 0
+                    else:
+                        if st["pdx"] or st["pdy"]:
+                            send_mouse(st["pdx"], st["pdy"], 0)
+                            st["pdx"] = st["pdy"] = 0
+                        dur = time.monotonic() - st["tstart"]
+                        if st["drag"]:
+                            st["drag"] = False
+                            send_mouse()
+                        elif dur < 0.24 and st["dist"] < 18.0:
+                            st["tbtns"] = 0x02 if st["fingers"] >= 2 else 0x01
+                            send_mouse()
+                            st["tbtns"] = 0
+                            send_mouse()
+                            if st["fingers"] == 1: st["ltap"] = time.monotonic()
+                        st["touch"] = False
+                        st["fingers"] = 0
+                        st["lx"] = st["ly"] = None
+                elif ev.code == ecodes.BTN_TOOL_DOUBLETAP and ev.value == 1: st["fingers"] = max(st["fingers"], 2)
+                elif ev.code == ecodes.BTN_TOOL_TRIPLETAP and ev.value == 1: st["fingers"] = max(st["fingers"], 3)
+                elif ev.code == ecodes.BTN_LEFT:
+                    if ev.value == 1: st["pbtns"] |= (0x02 if st["fingers"] >= 2 else 0x01)
+                    else: st["pbtns"] &= ~0x03
+                    send_mouse()
+            elif ev.type == ecodes.EV_ABS and st["touch"]:
+                if ev.code == ecodes.ABS_MT_POSITION_X:
+                    if st["lx"] is not None: rdx += (ev.value - st["lx"])
+                    st["lx"] = ev.value
+                elif ev.code == ecodes.ABS_MT_POSITION_Y:
+                    if st["ly"] is not None: rdy += (ev.value - st["ly"])
+                    st["ly"] = ev.value
+            elif ev.type == ecodes.EV_SYN and ev.value == 0 and (rdx or rdy):
+                d = (rdx*rdx + rdy*rdy) ** 0.5
+                st["dist"] += d
+                if st["fingers"] >= 2:
+                    st["sacc"] += rdy * 0.04
+                    w = int(st["sacc"])
+                    if w != 0:
+                        st["sacc"] -= w
+                        send_mouse(0, 0, -w)
+                else:
+                    accel = st["speed"] * (0.75 + min(d / 35.0, 1.3))
+                    st["rx"] += rdx * accel
+                    st["ry"] += rdy * accel
+                    mx, my = int(st["rx"]), int(st["ry"])
+                    st["rx"] -= mx; st["ry"] -= my
+                    st["pdx"] += mx; st["pdy"] += my
+                rdx = rdy = 0
+        return True
 
-            now = time.monotonic()
-            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.025):
-                if send_mouse(pend_dx, pend_dy, 0):
-                    pend_dx = pend_dy = 0
-                    last_send = now
+    def flush_mouse():
+        if st["pdx"] or st["pdy"]:
+            send_mouse(st["pdx"], st["pdy"], 0)
+            st["pdx"] = st["pdy"] = 0
+        return True
 
-    except (KeyboardInterrupt, BrokenPipeError, OSError):
+    GLib.io_add_watch(kbd.fd, GLib.IO_IN, on_kbd)
+    if tp:
+        GLib.io_add_watch(tp.fd, GLib.IO_IN, on_tp)
+    GLib.timeout_add(16, flush_mouse)
+
+    print(f"\n=== BLE HID ГОТОВ (7.5-15 мс): выберите Tab S7+ Keyboard в Bluetooth на телефоне ===", flush=True)
+    print("Выход: Ctrl + Alt + Esc (или Ctrl + C)\n", flush=True)
+
+    try:
+        loop.run()
+    except KeyboardInterrupt:
         pass
     finally:
-        for d in (kbd, tp):
-            if d:
-                try: d.ungrab()
-                except Exception: pass
-        for s in (c_intr, c_ctrl, s_intr, s_ctrl):
-            if s:
-                try: s.close()
-                except Exception: pass
-        set_bt_hid_mode(False)
+        on_sub(False)
+        try: adv_mgr.UnregisterAdvertisement(adv.path)
+        except Exception: pass
+        try: gatt_mgr.UnregisterApplication(app.path)
+        except Exception: pass
         print("Клавиатура возвращена планшету!", flush=True)
 
 if __name__ == "__main__":
