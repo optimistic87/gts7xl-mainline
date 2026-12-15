@@ -122,7 +122,7 @@ def set_bt_hid_mode(enable):
     if enable:
         os.makedirs(dropin_dir, exist_ok=True)
         with open(dropin, "w") as f:
-            f.write("[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=input\n")
+            f.write("[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=input,a2dp,avrcp,network\n")
     elif os.path.exists(dropin):
         os.remove(dropin)
     subprocess.run(["systemctl", "daemon-reload"], check=False)
