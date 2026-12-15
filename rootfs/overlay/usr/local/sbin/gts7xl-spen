@@ -156,8 +156,10 @@ class Pen:
     def __init__(self):
         self.bus = dbus.SystemBus()
         self.keys = Keys()
-        self.path = None
-        self.char = None
+        self.pens = {}
+        self.char_to_dev = {}
+        self.bat_to_dev = {}
+        self.auth_failures = {}
         self.down = False
         self.gesture = False
         self.agent = Agent(self.bus, AGENT_PATH)
@@ -186,53 +188,85 @@ class Pen:
         name = str(props.get("Name", "")).lower().replace(" ", "")
         return bool(uuids & SERVICES) or "spen" in name
 
-    def known(self):
-        try:
-            with open(STATE) as f:
-                return f.read().strip()
-        except OSError:
-            return None
+    def known_list(self):
+        addrs = []
+        for fn in ("/var/lib/gts7xl-spen/addresses", STATE):
+            try:
+                with open(fn) as f:
+                    for line in f:
+                        a = line.strip()
+                        if a and a not in addrs:
+                            addrs.append(a)
+            except OSError:
+                pass
+        return addrs[:2]
+
+    def save_known(self, addr):
+        addrs = [a for a in self.known_list() if a != addr]
+        addrs.append(addr)
+        addrs = addrs[-2:]
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open("/var/lib/gts7xl-spen/addresses", "w") as f:
+            f.write("\n".join(addrs) + "\n")
+        with open(STATE, "w") as f:
+            f.write(addr)
+
+    def refresh_status(self, notify_title=None, notify_body=None):
+        active = [info for info in self.pens.values() if info.get("char")]
+        if not active:
+            update_status("—", notify_title, notify_body)
+            return
+        parts = [f"{info['bat']}%" if info.get("bat") is not None else "OK" for info in active]
+        update_status(" | ".join(parts), notify_title, notify_body)
+
+    def _drop_dev(self, dev):
+        info = self.pens.pop(dev, None)
+        if info:
+            if info.get("char"):
+                self.char_to_dev.pop(info["char"], None)
+            if info.get("bat_char"):
+                self.bat_to_dev.pop(info["bat_char"], None)
 
     def tick(self):
         try:
             self.step()
-            if self.char is None:
+            active_count = sum(1 for i in self.pens.values() if i.get("char"))
+            if active_count == 0:
                 self.disc_ticks = getattr(self, "disc_ticks", 0) + 1
-                if self.disc_ticks == 2:
-                    self.forget_pen()
+                if self.disc_ticks == 3:
+                    self.forget_unpaired()
             else:
                 self.disc_ticks = 0
             self.bat_ticks = getattr(self, "bat_ticks", 0) + 1
-            if self.bat_ticks >= 12 and getattr(self, "bat_char", None):
+            if self.bat_ticks >= 12:
                 self.bat_ticks = 0
-                try:
-                    obj = dbus.Interface(self.bus.get_object(BLUEZ, self.bat_char), CHAR)
-                    lvl = int(obj.ReadValue({})[0])
-                    update_status(f"{lvl}%")
-                except dbus.DBusException:
-                    pass
+                updated = False
+                for info in list(self.pens.values()):
+                    if info.get("bat_char"):
+                        try:
+                            obj = dbus.Interface(self.bus.get_object(BLUEZ, info["bat_char"]), CHAR)
+                            info["bat"] = int(obj.ReadValue({})[0])
+                            updated = True
+                        except dbus.DBusException:
+                            pass
+                if updated:
+                    self.refresh_status()
         except dbus.DBusException as e:
             msg = e.get_dbus_message()
-            if "In Progress" in msg: return True
-            if "In Progress" in msg:
-                return True
             if "In Progress" in msg:
                 return True
             print("bluez:", msg, flush=True)
-            # The pen forgot the bond (paired elsewhere): drop ours and pair again
-            if "Not Authorized" in msg or "Authentication" in msg:
-                self.auth_failures = getattr(self, "auth_failures", 0) + 1
-                if self.auth_failures >= 3:
-                    self.auth_failures = 0
-                    self.forget_pen()
         return True
 
-    def forget_pen(self):
+    def forget_unpaired(self):
         path, _ = self.adapter()
+        if not path:
+            return
         for dev, ifaces in self.objects().items():
             props = ifaces.get(DEVICE)
-            if props and (str(props["Address"]) == self.known() or self.is_pen(props)):
+            if props and self.is_pen(props) and not props.get("Connected"):
                 print("stale pairing, removing", props["Address"], flush=True)
+                self._drop_dev(dev)
                 adapter = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
                 adapter.RemoveDevice(dev)
 
@@ -241,51 +275,50 @@ class Pen:
         if not path or not adapter["Powered"]:
             return
         objects = self.objects()
-        known_addr = self.known()
+        known_addrs = self.known_list()
+        candidates = []
 
         for dev, ifaces in objects.items():
             props = ifaces.get(DEVICE)
             if not props:
                 continue
             addr = str(props["Address"])
-            rssi = int(props.get("RSSI", -100))
-            if self.is_pen(props) and known_addr and addr != known_addr :
-                print("new docked pen detected:", addr, flush=True)
-                self.forget_pen()
-                self.use(dev, props, objects)
-                return
+            if addr in known_addrs or self.is_pen(props):
+                candidates.append((dev, props))
 
-        for dev, ifaces in objects.items():
-            props = ifaces.get(DEVICE)
-            if not props:
-                continue
-            addr = str(props["Address"])
-            if addr == known_addr or (not known_addr and self.is_pen(props)):
-                self.disconnected_ticks = 0 if props["Connected"] else getattr(self, "disconnected_ticks", 0) + 1
+        for dev, props in candidates:
+            try:
                 self.use(dev, props, objects)
-                if not props["Connected"] and self.disconnected_ticks >= 4 and not adapter["Discovering"]:
-                    self.disconnected_ticks = 0
-                    obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
-                    obj.SetDiscoveryFilter({"Transport": "le"})
-                    toggle_charging()
-                    obj.StartDiscovery()
-                    GLib.timeout_add_seconds(5, lambda: obj.StopDiscovery() if adapter["Discovering"] else False)
-                return
+            except dbus.DBusException as e:
+                msg = e.get_dbus_message()
+                if "In Progress" not in msg:
+                    print("bluez pen:", props["Address"], msg, flush=True)
+                if "Not Authorized" in msg or "Authentication" in msg:
+                    cnt = self.auth_failures.get(dev, 0) + 1
+                    self.auth_failures[dev] = cnt
+                    if cnt >= 3:
+                        self.auth_failures[dev] = 0
+                        self._drop_dev(dev)
+                        dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER).RemoveDevice(dev)
 
-        if not adapter["Discovering"]:
-            obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
-            obj.SetDiscoveryFilter({"Transport": "le"})
-            toggle_charging()
-            obj.StartDiscovery()
-            print("looking for the pen", flush=True)
+        need_scan = (len(candidates) == 0) or any(not p.get("Connected") for _, p in candidates)
+        if need_scan and not adapter["Discovering"]:
+            self.scan_ticks = getattr(self, "scan_ticks", 0) + 1
+            if len(candidates) == 0 or self.scan_ticks >= 3:
+                self.scan_ticks = 0
+                obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
+                obj.SetDiscoveryFilter({"Transport": "le"})
+                toggle_charging()
+                obj.StartDiscovery()
+                print("looking for pens", flush=True)
+                GLib.timeout_add_seconds(5, lambda: obj.StopDiscovery() if adapter["Discovering"] else False)
 
     def use(self, dev, props, objects):
         device = dbus.Interface(self.bus.get_object(BLUEZ, dev), DEVICE)
+        addr = str(props["Address"])
         if not props["Connected"]:
-            self.char = None
-            print("connecting", props["Address"], props.get("Name", ""), flush=True)
-            # Desktop agents (KDE's bluedevil) take over as default after login
-            # and refuse the pen's pairing; claim it back first
+            self._drop_dev(dev)
+            print("connecting", addr, props.get("Name", ""), flush=True)
             self.manager.RequestDefaultAgent(AGENT_PATH)
             if not props["Paired"]:
                 toggle_charging()
@@ -293,8 +326,12 @@ class Pen:
                 device.Pair(timeout=20)
             device.Connect(timeout=30)
             return
-        if not props["ServicesResolved"] or self.char:
+        if not props["ServicesResolved"]:
             return
+        if dev in self.pens and self.pens[dev].get("char"):
+            return
+
+        info = {"addr": addr, "char": None, "bat_char": None, "bat": None}
         for path, ifaces in objects.items():
             char = ifaces.get(CHAR)
             if not char or not path.startswith(str(dev) + "/"):
@@ -303,46 +340,42 @@ class Pen:
             obj = dbus.Interface(self.bus.get_object(BLUEZ, path), CHAR)
             if uuid == BUTTON_EVENT:
                 obj.StartNotify()
-                self.char = path
-                self.auth_failures = 0
-                print("connected", props["Address"], flush=True)
+                info["char"] = path
+                self.char_to_dev[path] = dev
             elif uuid == BATTERY_LEVEL:
-                self.bat_char = path
+                obj.StartNotify()
+                info["bat_char"] = path
+                self.bat_to_dev[path] = dev
                 try:
-                    obj.StartNotify()
+                    info["bat"] = int(obj.ReadValue({})[0])
                 except dbus.DBusException:
                     pass
-                try:
-                    lvl = int(obj.ReadValue({})[0])
-                    print("battery", lvl, flush=True)
-                    update_status(f"{lvl}%", "S Pen подключён", f"Заряд аккумулятора: {lvl}%")
-                except dbus.DBusException:
-                    update_status("OK", "S Pen подключён", "Соединение установлено")
-        if self.char:
+        if info["char"]:
+            self.pens[dev] = info
+            self.save_known(addr)
             device_props = dbus.Interface(self.bus.get_object(BLUEZ, dev), PROPS)
             device_props.Set(DEVICE, "Trusted", True)
-            os.makedirs(os.path.dirname(STATE), exist_ok=True)
-            with open(STATE, "w") as f:
-                f.write(str(props["Address"]))
-            adapter = dbus.Interface(self.bus.get_object(BLUEZ, self.adapter()[0]), ADAPTER)
-            if self.adapter()[1]["Discovering"]:
-                adapter.StopDiscovery()
+            count = len(self.pens)
+            self.refresh_status(f"S Pen подключён ({count})", f"Активно стилусов: {count}")
 
     def interfaces_added(self, path, ifaces):
         if DEVICE in ifaces and self.is_pen(ifaces[DEVICE]):
             GLib.idle_add(lambda: self.tick() and False)
 
     def props_changed(self, iface, changed, invalidated, path=None):
-        if iface == CHAR and path == self.char and "Value" in changed:
+        if iface == CHAR and path in self.char_to_dev and "Value" in changed:
             self.event(bytes(changed["Value"]))
-        elif iface == CHAR and path == getattr(self, "bat_char", None) and "Value" in changed:
+        elif iface == CHAR and path in self.bat_to_dev and "Value" in changed:
             val = bytes(changed["Value"])
             if val:
-                update_status(f"{val[0]}%")
+                dev = self.bat_to_dev[path]
+                if dev in self.pens:
+                    self.pens[dev]["bat"] = int(val[0])
+                self.refresh_status()
         elif iface == DEVICE and changed.get("Connected") == False:
-            self.char = None
-            self.bat_char = None
-            update_status("—", "S Pen отключён", "Стилус перешёл в режим ожидания")
+            if path in self.pens:
+                self._drop_dev(path)
+                self.refresh_status("S Pen отключён", f"Осталось подключено: {len(self.pens)}")
 
     def get_mode(self):
         try:
