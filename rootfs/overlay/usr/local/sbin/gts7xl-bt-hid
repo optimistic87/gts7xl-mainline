@@ -223,6 +223,7 @@ def main():
         except Exception: speed = 0.65
 
     print("Перевод BlueZ в чистый BLE-режим (ControllerMode=le, 7.5-15 мс)...", flush=True)
+    subprocess.run(["systemctl", "stop", "gts7xl-spen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     set_le_only_daemon(True)
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
@@ -233,6 +234,7 @@ def main():
     am = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), "org.bluez.AgentManager1")
     am.RegisterAgent("/gts7xl/ble_agent", "NoInputNoOutput")
     am.RequestDefaultAgent("/gts7xl/ble_agent")
+    subprocess.run(["bluetoothctl", "system-alias", "Tab S7+ KBD"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     subprocess.run(["bluetoothctl", "pairable", "on"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     grabbed = {"on": False}
@@ -360,6 +362,7 @@ def main():
         try: gatt_mgr.UnregisterApplication(app.path)
         except Exception: pass
         set_le_only_daemon(False)
+        subprocess.run(["systemctl", "start", "gts7xl-spen"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("Клавиатура и обычный Bluetooth возвращены планшету!", flush=True)
 
 if __name__ == "__main__":
