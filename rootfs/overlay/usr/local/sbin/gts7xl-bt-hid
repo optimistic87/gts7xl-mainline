@@ -173,9 +173,26 @@ class BtAgent(dbus.service.Object):
             props.Set("org.bluez.Device1", "Trusted", True)
         except Exception:
             pass
+    @dbus.service.method("org.bluez.Agent1", in_signature="ouq", out_signature="")
+    def DisplayPasskey(self, device, passkey, entered):
+        print(f"\n>>> ВВЕДИТЕ НА ТЕЛЕФОНЕ КОД: {passkey:06d} <<<\n", flush=True)
+        self._trust(device)
+    @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+    def DisplayPinCode(self, device, pincode):
+        print(f"\n>>> ВВЕДИТЕ НА ТЕЛЕФОНЕ PIN: {pincode} <<<\n", flush=True)
+        self._trust(device)
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
+    def RequestPasskey(self, device):
+        self._trust(device)
+        code_str = input("Введите 6-значный код с экрана телефона и нажмите Enter: ").strip()
+        return dbus.UInt32(int(code_str))
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
+    def RequestPinCode(self, device):
+        self._trust(device)
+        return input("Введите PIN с экрана телефона и нажмите Enter: ").strip()
     @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
     def RequestConfirmation(self, device, passkey):
-        print(f"Подтверждение BLE-сопряжения: {passkey:06d}", flush=True)
+        print(f"Подтверждение кода: {passkey:06d}", flush=True)
         self._trust(device)
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
     def RequestAuthorization(self, device):
@@ -245,7 +262,7 @@ def main():
 
     agent = BtAgent(bus, "/gts7xl/ble_agent")
     am = dbus.Interface(bus.get_object(BLUEZ, "/org/bluez"), "org.bluez.AgentManager1")
-    am.RegisterAgent("/gts7xl/ble_agent", "NoInputNoOutput")
+    am.RegisterAgent("/gts7xl/ble_agent", "KeyboardDisplay")
     am.RequestDefaultAgent("/gts7xl/ble_agent")
 
     grabbed = {"on": False}
