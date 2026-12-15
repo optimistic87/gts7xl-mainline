@@ -27,7 +27,7 @@ class SPenIndicator extends PanelMenu.Button {
         this.menu.addAction('Переключить: Жесты / Указка / Трекпад', () => {
             GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl toggle');
         });
-        this.menu.addAction('Калибровка трекпада (вправо ~10 см)', () => {
+        this.menu.addAction('Калибровка осей (→ и ↓)', () => {
             GLib.spawn_command_line_async('/usr/local/sbin/gts7xl-spen-ctl calibrate');
         });
         this.menu.addAction('Чувствительность +', () => {
