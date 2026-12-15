@@ -1,0 +1,203 @@
+#!/usr/bin/python3
+import os, select, socket, struct, subprocess, sys, time
+import dbus, dbus.mainloop.glib, dbus.service
+import evdev
+from evdev import ecodes
+
+HID_UUID = "00001124-0000-1000-8000-00805f9b34fb"
+PSM_CTRL = 17
+PSM_INTR = 19
+
+HID_DESCRIPTOR = bytes([
+    0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0x85, 0x01,
+    0x05, 0x07, 0x19, 0xE0, 0x29, 0xE7, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x08, 0x81, 0x01,
+    0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65,
+    0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00,
+    0xC0,
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x02,
+    0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x03, 0x15, 0x00, 0x25, 0x01,
+    0x95, 0x03, 0x75, 0x01, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x05, 0x81, 0x01,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38,
+    0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+    0xC0, 0xC0
+])
+
+MOD_MAP = {
+    ecodes.KEY_LEFTCTRL: 0x01, ecodes.KEY_LEFTSHIFT: 0x02,
+    ecodes.KEY_LEFTALT: 0x04,  ecodes.KEY_LEFTMETA: 0x08,
+    ecodes.KEY_RIGHTCTRL: 0x10, ecodes.KEY_RIGHTSHIFT: 0x20,
+    ecodes.KEY_RIGHTALT: 0x40,  ecodes.KEY_RIGHTMETA: 0x80,
+}
+
+KEY_MAP = {
+    ecodes.KEY_A: 0x04, ecodes.KEY_B: 0x05, ecodes.KEY_C: 0x06, ecodes.KEY_D: 0x07,
+    ecodes.KEY_E: 0x08, ecodes.KEY_F: 0x09, ecodes.KEY_G: 0x0A, ecodes.KEY_H: 0x0B,
+    ecodes.KEY_I: 0x0C, ecodes.KEY_J: 0x0D, ecodes.KEY_K: 0x0E, ecodes.KEY_L: 0x0F,
+    ecodes.KEY_M: 0x10, ecodes.KEY_N: 0x11, ecodes.KEY_O: 0x12, ecodes.KEY_P: 0x13,
+    ecodes.KEY_Q: 0x14, ecodes.KEY_R: 0x15, ecodes.KEY_S: 0x16, ecodes.KEY_T: 0x17,
+    ecodes.KEY_U: 0x18, ecodes.KEY_V: 0x19, ecodes.KEY_W: 0x1A, ecodes.KEY_X: 0x1B,
+    ecodes.KEY_Y: 0x1C, ecodes.KEY_Z: 0x1D,
+    ecodes.KEY_1: 0x1E, ecodes.KEY_2: 0x1F, ecodes.KEY_3: 0x20, ecodes.KEY_4: 0x21,
+    ecodes.KEY_5: 0x22, ecodes.KEY_6: 0x23, ecodes.KEY_7: 0x24, ecodes.KEY_8: 0x25,
+    ecodes.KEY_9: 0x26, ecodes.KEY_0: 0x27,
+    ecodes.KEY_ENTER: 0x28, ecodes.KEY_ESC: 0x29, ecodes.KEY_BACKSPACE: 0x2A,
+    ecodes.KEY_TAB: 0x2B, ecodes.KEY_SPACE: 0x2C, ecodes.KEY_MINUS: 0x2D,
+    ecodes.KEY_EQUAL: 0x2E, ecodes.KEY_LEFTBRACE: 0x2F, ecodes.KEY_RIGHTBRACE: 0x30,
+    ecodes.KEY_BACKSLASH: 0x31, ecodes.KEY_SEMICOLON: 0x33, ecodes.KEY_APOSTROPHE: 0x34,
+    ecodes.KEY_GRAVE: 0x35, ecodes.KEY_COMMA: 0x36, ecodes.KEY_DOT: 0x37,
+    ecodes.KEY_SLASH: 0x38, ecodes.KEY_CAPSLOCK: 0x39,
+    ecodes.KEY_F1: 0x3A, ecodes.KEY_F2: 0x3B, ecodes.KEY_F3: 0x3C, ecodes.KEY_F4: 0x3D,
+    ecodes.KEY_F5: 0x3E, ecodes.KEY_F6: 0x3F, ecodes.KEY_F7: 0x40, ecodes.KEY_F8: 0x41,
+    ecodes.KEY_F9: 0x42, ecodes.KEY_F10: 0x43, ecodes.KEY_F11: 0x44, ecodes.KEY_F12: 0x45,
+    ecodes.KEY_SYSRQ: 0x46, ecodes.KEY_SCROLLLOCK: 0x47, ecodes.KEY_PAUSE: 0x48,
+    ecodes.KEY_INSERT: 0x49, ecodes.KEY_HOME: 0x4A, ecodes.KEY_PAGEUP: 0x4B,
+    ecodes.KEY_DELETE: 0x4C, ecodes.KEY_END: 0x4D, ecodes.KEY_PAGEDOWN: 0x4E,
+    ecodes.KEY_RIGHT: 0x4F, ecodes.KEY_LEFT: 0x50, ecodes.KEY_DOWN: 0x51, ecodes.KEY_UP: 0x52,
+}
+
+def make_sdp_record():
+    desc_hex = HID_DESCRIPTOR.hex()
+    return f"""<?xml version="1.0" encoding="UTF-8" ?>
+<record>
+  <attribute id="0x0001"><sequence><uuid value="0x1124"/></sequence></attribute>
+  <attribute id="0x0004"><sequence>
+    <sequence><uuid value="0x0100"/><uint16 value="0x0011"/></sequence>
+    <sequence><uuid value="0x0011"/></sequence>
+  </sequence></attribute>
+  <attribute id="0x0005"><sequence><uuid value="0x1002"/></sequence></attribute>
+  <attribute id="0x000d"><sequence><sequence>
+    <sequence><uuid value="0x0100"/><uint16 value="0x0013"/></sequence>
+    <sequence><uuid value="0x0011"/></sequence>
+  </sequence></sequence></attribute>
+  <attribute id="0x0100"><text value="Tab S7+ Keyboard"/></attribute>
+  <attribute id="0x0202"><uint8 value="0x40"/></attribute>
+  <attribute id="0x0206"><sequence><sequence>
+    <uint8 value="0x22"/><text encoding="hex" value="{desc_hex}"/>
+  </sequence></sequence></attribute>
+  <attribute id="0x0209"><boolean value="true"/></attribute>
+  <attribute id="0x020d"><boolean value="true"/></attribute>
+</record>"""
+
+class HidProfile(dbus.service.Object):
+    @dbus.service.method("org.bluez.Profile1", in_signature="", out_signature="")
+    def Release(self): pass
+    @dbus.service.method("org.bluez.Profile1", in_signature="oha{sv}", out_signature="")
+    def NewConnection(self, path, fd, props): pass
+    @dbus.service.method("org.bluez.Profile1", in_signature="o", out_signature="")
+    def RequestDisconnection(self, path): pass
+
+def set_bt_hid_mode(enable):
+    dropin_dir = "/run/systemd/system/bluetooth.service.d"
+    dropin = f"{dropin_dir}/hid-peripheral.conf"
+    if enable:
+        os.makedirs(dropin_dir, exist_ok=True)
+        with open(dropin, "w") as f:
+            f.write("[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd --noplugin=input\n")
+    elif os.path.exists(dropin):
+        os.remove(dropin)
+    subprocess.run(["systemctl", "daemon-reload"], check=False)
+    subprocess.run(["systemctl", "restart", "bluetooth"], check=False)
+    time.sleep(1.5)
+
+def find_devices():
+    kbd = tp = None
+    for path in evdev.list_devices():
+        d = evdev.InputDevice(path)
+        if "Book Cover Keyboard" in d.name:
+            kbd = d
+        elif "Book Cover Touchpad" in d.name:
+            tp = d
+    return kbd, tp
+
+def main():
+    if os.geteuid() != 0:
+        print("Запустите через sudo: sudo gts7xl-bt-hid")
+        sys.exit(1)
+    kbd, tp = find_devices()
+    if not kbd:
+        print("Чехол-клавиатура не найдена!")
+        sys.exit(1)
+    print("Перевод Bluetooth в режим беспроводной клавиатуры (Tab S7+ Keyboard)...")
+    set_bt_hid_mode(True)
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    profile = HidProfile(bus, "/gts7xl/bt_hid")
+    pm = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.ProfileManager1")
+    pm.RegisterProfile("/gts7xl/bt_hid", HID_UUID, {"ServiceRecord": make_sdp_record(), "Role": "server", "RequireAuthentication": False, "RequireAuthorization": False})
+    for cmd in (["bluetoothctl", "power", "on"], ["bluetoothctl", "system-alias", "Tab S7+ Keyboard"], ["btmgmt", "--index", "0", "class", "0x05", "0x40"], ["bluetoothctl", "pairable", "on"], ["bluetoothctl", "discoverable", "on"]):
+        subprocess.run(cmd, stdout=subprocess.DEVNULL)
+    s_ctrl = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
+    s_intr = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_SEQPACKET, socket.BTPROTO_L2CAP)
+    s_ctrl.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s_intr.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s_ctrl.bind((socket.BDADDR_ANY, PSM_CTRL))
+    s_intr.bind((socket.BDADDR_ANY, PSM_INTR))
+    s_ctrl.listen(1)
+    s_intr.listen(1)
+    print("\n=== ГОТОВО: подключитесь по Bluetooth к Tab S7+ Keyboard (выход: Ctrl+Alt+Esc) ===\n", flush=True)
+    c_ctrl = c_intr = None
+    try:
+        c_ctrl, addr = s_ctrl.accept()
+        c_intr, _ = s_intr.accept()
+        print(f"Подключено: {addr[0]}!", flush=True)
+        kbd.grab()
+        if tp: tp.grab()
+        mods = mouse_btns = fingers = 0
+        pressed_keys = []
+        last_x = last_y = None
+        touching = False
+        inputs = [kbd.fd] + ([tp.fd] if tp else [])
+        while True:
+            r, _, _ = select.select(inputs, [], [], 0.05)
+            if kbd.fd in r:
+                for ev in kbd.read():
+                    if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
+                        if ev.code in MOD_MAP:
+                            mods = (mods | MOD_MAP[ev.code]) if ev.value == 1 else (mods & ~MOD_MAP[ev.code])
+                        elif ev.code in KEY_MAP:
+                            hc = KEY_MAP[ev.code]
+                            if ev.value == 1 and hc not in pressed_keys and len(pressed_keys) < 6: pressed_keys.append(hc)
+                            elif ev.value == 0 and hc in pressed_keys: pressed_keys.remove(hc)
+                        if (mods & 0x05) == 0x05 and 0x29 in pressed_keys: raise KeyboardInterrupt
+                        c_intr.send(bytes([0xA1, 0x01, mods, 0x00] + (pressed_keys + [0]*6)[:6]))
+            if tp and tp.fd in r:
+                dx = dy = wheel = 0
+                for ev in tp.read():
+                    if ev.type == ecodes.EV_KEY:
+                        if ev.code == ecodes.BTN_TOUCH:
+                            touching = (ev.value == 1)
+                            if not touching: last_x = last_y = None
+                        elif ev.code == ecodes.BTN_TOOL_DOUBLETAP: fingers = 2 if ev.value == 1 else 1
+                        elif ev.code == ecodes.BTN_LEFT: mouse_btns = (mouse_btns | (0x02 if fingers == 2 else 0x01)) if ev.value == 1 else (mouse_btns & ~0x03)
+                    elif ev.type == ecodes.EV_ABS and touching:
+                        if ev.code == ecodes.ABS_MT_POSITION_X:
+                            if last_x is not None: dx += int((ev.value - last_x) * 0.45)
+                            last_x = ev.value
+                        elif ev.code == ecodes.ABS_MT_POSITION_Y:
+                            if last_y is not None: dy += int((ev.value - last_y) * 0.45)
+                            last_y = ev.value
+                    elif ev.type == ecodes.EV_SYN and (dx or dy or ev.value == 0):
+                        if fingers == 2 and abs(dy) > 2: wheel, dx, dy = (-1 if dy > 0 else 1), 0, 0
+                        dx, dy = max(-127, min(127, dx)), max(-127, min(127, dy))
+                        if dx or dy or wheel or mouse_btns: c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, mouse_btns, dx, dy, wheel))
+                        dx = dy = wheel = 0
+    except (KeyboardInterrupt, BrokenPipeError, OSError):
+        pass
+    finally:
+        for d in (kbd, tp):
+            if d:
+                try: d.ungrab()
+                except Exception: pass
+        for s in (c_intr, c_ctrl, s_intr, s_ctrl):
+            if s:
+                try: s.close()
+                except Exception: pass
+        set_bt_hid_mode(False)
+        print("Клавиатура возвращена планшету!", flush=True)
+
+if __name__ == "__main__":
+    main()
