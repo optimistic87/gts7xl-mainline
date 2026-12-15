@@ -1,0 +1,32 @@
+#!/bin/sh
+set -e
+DIR=/var/backups/gts7xl
+mkdir -p "$DIR"
+
+case "${1:-save}" in
+save)
+    TS=$(date +%Y%m%d-%H%M%S)
+    OUT="$DIR/gts7xl-$TS.tar.zst"
+    tar --zstd -cf "$OUT" \
+        /etc \
+        /usr/local \
+        /home/user/.config \
+        /home/user/.local/share/gnome-shell/extensions 2>/dev/null || true
+    # Оставляем только 3 самых свежих архива
+    ls -1t "$DIR"/gts7xl-*.tar.zst 2>/dev/null | tail -n +4 | xargs -r rm -f
+    echo "Снимок настроек сохранён: $OUT ($(du -h "$OUT" | cut -f1))"
+    ;;
+list)
+    ls -lh "$DIR"/gts7xl-*.tar.zst 2>/dev/null || echo "Снимков пока нет"
+    ;;
+restore)
+    FILE="${2:-$(ls -1t "$DIR"/gts7xl-*.tar.zst 2>/dev/null | head -n1)}"
+    [ -f "$FILE" ] || { echo "Архив не найден"; exit 1; }
+    echo "Восстановление из $FILE ..."
+    tar --zstd -xpf "$FILE" -C /
+    echo "Готово! Перезайдите в сессию или перезагрузите планшет."
+    ;;
+*)
+    echo "Использование: sudo gts7xl-backup [save|list|restore]"
+    ;;
+esac

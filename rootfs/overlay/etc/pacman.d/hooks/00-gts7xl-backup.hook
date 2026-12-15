@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Сохранение снимка настроек gts7xl перед обновлением пакетов...
+When = PreTransaction
+Exec = /usr/local/sbin/gts7xl-backup save
