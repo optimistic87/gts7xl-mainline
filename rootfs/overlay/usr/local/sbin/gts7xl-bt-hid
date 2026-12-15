@@ -154,6 +154,7 @@ def main():
     try:
         c_ctrl, addr = s_ctrl.accept()
         c_intr, _ = s_intr.accept()
+        c_intr.setblocking(False)
         print(f"Подключено: {addr[0]}!", flush=True)
         kbd.grab()
         if tp: tp.grab()
@@ -162,6 +163,8 @@ def main():
         pressed_keys = []
         last_x = last_y = None
         rx = ry = scroll_acc = move_dist = 0.0
+        pend_dx = pend_dy = 0
+        last_send = 0.0
         touching = False
         max_fingers = 0
         touch_start = last_tap_time = 0.0
@@ -169,11 +172,15 @@ def main():
 
         def send_mouse(dx=0, dy=0, wheel=0):
             btns = phys_btns | tap_btns | (0x01 if dragging else 0x00)
-            c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
+            try:
+                c_intr.send(struct.pack("<BBBbbb", 0xA1, 0x02, btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
+                return True
+            except BlockingIOError:
+                return False
 
         inputs = [kbd.fd] + ([tp.fd] if tp else [])
         while True:
-            r, _, _ = select.select(inputs, [], [], 0.05)
+            r, _, _ = select.select(inputs, [], [], 0.015)
             if kbd.fd in r:
                 for ev in kbd.read():
                     if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
@@ -183,14 +190,15 @@ def main():
                             hc = KEY_MAP[ev.code]
                             if ev.value == 1 and hc not in pressed_keys and len(pressed_keys) < 6: pressed_keys.append(hc)
                             elif ev.value == 0 and hc in pressed_keys: pressed_keys.remove(hc)
-                        # Ctrl + Alt + Esc -> выход
                         if (mods & 0x05) == 0x05 and 0x29 in pressed_keys: raise KeyboardInterrupt
-                        # Ctrl + Alt + = / - -> регулировка скорости тачпада
                         if (mods & 0x05) == 0x05 and ev.value == 1 and ev.code in (ecodes.KEY_EQUAL, ecodes.KEY_MINUS):
                             speed = max(0.20, min(2.00, speed + (0.10 if ev.code == ecodes.KEY_EQUAL else -0.10)))
                             with open(speed_file, "w") as f: f.write(f"{speed:.2f}")
                             print(f"Скорость тачпада: {speed:.2f}x", flush=True)
-                        c_intr.send(bytes([0xA1, 0x01, mods, 0x00] + (pressed_keys + [0]*6)[:6]))
+                        try:
+                            c_intr.send(bytes([0xA1, 0x01, mods, 0x00] + (pressed_keys + [0]*6)[:6]))
+                        except BlockingIOError:
+                            pass
 
             if tp and tp.fd in r:
                 raw_dx = raw_dy = 0
@@ -206,6 +214,9 @@ def main():
                                     dragging = True
                                     send_mouse()
                             else:
+                                if pend_dx or pend_dy:
+                                    send_mouse(pend_dx, pend_dy, 0)
+                                    pend_dx = pend_dy = 0
                                 dur = time.monotonic() - touch_start
                                 if dragging:
                                     dragging = False
@@ -245,15 +256,21 @@ def main():
                                 scroll_acc -= w
                                 send_mouse(0, 0, -w)
                         else:
-                            # Плавное ускорение как в libinput
                             accel = speed * (0.75 + min(dist / 35.0, 1.3))
                             rx += raw_dx * accel
                             ry += raw_dy * accel
                             mx, my = int(rx), int(ry)
                             rx -= mx; ry -= my
-                            if mx != 0 or my != 0:
-                                send_mouse(mx, my, 0)
+                            pend_dx += mx
+                            pend_dy += my
                         raw_dx = raw_dy = 0
+
+            now = time.monotonic()
+            if (pend_dx != 0 or pend_dy != 0) and (now - last_send >= 0.028):
+                if send_mouse(pend_dx, pend_dy, 0):
+                    pend_dx = pend_dy = 0
+                    last_send = now
+
     except (KeyboardInterrupt, BrokenPipeError, OSError):
         pass
     finally:
