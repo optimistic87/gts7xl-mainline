@@ -82,6 +82,32 @@ def make_sdp_record():
   <attribute id="0x020d"><boolean value="true"/></attribute>
 </record>"""
 
+class BtAgent(dbus.service.Object):
+    def _trust(self, device):
+        try:
+            bus = dbus.SystemBus()
+            props = dbus.Interface(bus.get_object("org.bluez", device), "org.freedesktop.DBus.Properties")
+            props.Set("org.bluez.Device1", "Trusted", True)
+        except Exception:
+            pass
+    @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
+    def RequestConfirmation(self, device, passkey):
+        print(f"Автоподтверждение кода сопряжения: {passkey:06d}", flush=True)
+        self._trust(device)
+        return
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
+    def RequestAuthorization(self, device):
+        self._trust(device)
+        return
+    @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+    def AuthorizeService(self, device, uuid):
+        self._trust(device)
+        return
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Release(self): pass
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Cancel(self): pass
+
 class HidProfile(dbus.service.Object):
     @dbus.service.method("org.bluez.Profile1", in_signature="", out_signature="")
     def Release(self): pass
@@ -148,6 +174,11 @@ def main():
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
     threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
+    agent = BtAgent(bus, "/gts7xl/bt_agent")
+    am = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.AgentManager1")
+    am.RegisterAgent("/gts7xl/bt_agent", "DisplayYesNo")
+    am.RequestDefaultAgent("/gts7xl/bt_agent")
+    threading.Thread(target=GLib.MainLoop().run, daemon=True).start()
     profile = HidProfile(bus, "/gts7xl/bt_hid")
     pm = dbus.Interface(bus.get_object("org.bluez", "/org/bluez"), "org.bluez.ProfileManager1")
     pm.RegisterProfile("/gts7xl/bt_hid", HID_UUID, {"ServiceRecord": make_sdp_record(), "Role": "server", "RequireAuthentication": False, "RequireAuthorization": False})
@@ -161,6 +192,7 @@ def main():
     s_intr.bind((socket.BDADDR_ANY, PSM_INTR))
     s_ctrl.listen(1); s_intr.listen(1)
 
+    am.RequestDefaultAgent("/gts7xl/bt_agent")
     print(f"\n=== ГОТОВО: подключитесь к Tab S7+ Keyboard (скорость: {speed:.2f}x) ===", flush=True)
     print("Тап = ЛКМ | Тап 2 пальцами = ПКМ | 2 пальца вверх/вниз = скролл", flush=True)
     print("Ctrl+Alt+= / Ctrl+Alt+- = скорость | Ctrl+Alt+Esc = выход\n", flush=True)
