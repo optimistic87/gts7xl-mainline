@@ -77,7 +77,7 @@ def make_sdp_record():
   <attribute id="0x0206"><sequence><sequence>
     <uint8 value="0x22"/><text encoding="hex" value="{desc_hex}"/>
   </sequence></sequence></attribute>
-  <attribute id="0x0209"><boolean value="true"/></attribute>
+  <attribute id="0x0209"><boolean value="false"/></attribute>
   <attribute id="0x020d"><boolean value="true"/></attribute>
 </record>"""
 
@@ -154,7 +154,7 @@ def main():
     try:
         c_ctrl, addr = s_ctrl.accept()
         c_intr, _ = s_intr.accept()
-        c_intr.setblocking(False)
+        c_intr.setblocking(False); c_intr.setsockopt(socket.SOL_SOCKET, socket.SO_PRIORITY, 6)
         print(f"Подключено: {addr[0]}!", flush=True)
         kbd.grab()
         if tp: tp.grab()
