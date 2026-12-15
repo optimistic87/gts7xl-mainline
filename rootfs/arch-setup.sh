@@ -205,3 +205,4 @@ if [ "$(findmnt -no FSTYPE / 2>/dev/null)" = btrfs ]; then
 	mkdir -p /etc/conf.d; echo 'SNAPPER_CONFIGS="root"' > /etc/conf.d/snapper
 	systemctl enable snapper-cleanup.timer
 fi
+printf '\nuser ALL=(ALL:ALL) NOPASSWD: /usr/local/sbin/gts7xl-spen-ctl, /usr/local/sbin/gts7xl-bt-hid\n' >> /etc/sudoers
