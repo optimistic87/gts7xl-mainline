@@ -270,6 +270,7 @@ def main():
                     if ev.type == ecodes.EV_KEY:
                         if ev.code == ecodes.BTN_TOUCH:
                             if ev.value == 1:
+                                set_no_sniff(0, True)
                                 touching = True
                                 touch_start = time.monotonic()
                                 move_dist = scroll_acc = 0.0
