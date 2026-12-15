@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=EasyEffects Background Service
+Exec=sh -c "sleep 3 && easyeffects --gapplication-service -l TabS7Plus_QuadSpeakers"
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
