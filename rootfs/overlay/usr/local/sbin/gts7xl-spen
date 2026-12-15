@@ -540,7 +540,7 @@ class Pen:
                 if dist > 40:
                     if step == "1":
                         deg1 = -math.degrees(math.atan2(cdy, cdx))
-                        sx = max(0.35, min(2.2, 2800.0 / dist))
+                        sx = max(0.25, min(5.0, 2800.0 / dist))
                         self.cal_step1 = (deg1, sx)
                         with open(cal_path, "w") as f:
                             f.write("2")
@@ -556,7 +556,7 @@ class Pen:
                         deg2 = (90.0 - math.degrees(math.atan2(cdy, cdx)) + 180.0) % 360.0 - 180.0
                         r1, r2 = math.radians(deg1), math.radians(deg2)
                         deg = math.degrees(math.atan2(math.sin(r1) + math.sin(r2), math.cos(r1) + math.cos(r2)))
-                        sy = max(0.35, min(2.2, 1752.0 / dist))
+                        sy = max(0.25, min(5.0, 1752.0 / dist))
                         cur_mode = self.get_mode()
                         target_mode = "pointer" if cur_mode == "pointer" else "trackpad"
                         prefix = "pointer" if target_mode == "pointer" else "grip"
