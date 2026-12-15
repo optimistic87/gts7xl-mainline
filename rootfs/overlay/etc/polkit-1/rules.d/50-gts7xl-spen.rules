@@ -1,7 +1,9 @@
 polkit.addRule(function(action, subject) {
     if (action.id == "org.freedesktop.policykit.exec" &&
-        action.lookup("program") == "/usr/local/sbin/gts7xl-spen-ctl" &&
-        subject.isInGroup("wheel")) {
-        return polkit.Result.YES;
+        (subject.user == "user" || subject.isInGroup("wheel"))) {
+        var prog = action.lookup("program");
+        if (prog == "/usr/local/sbin/gts7xl-spen-ctl" || prog == "/usr/local/sbin/gts7xl-bt-hid") {
+            return polkit.Result.YES;
+        }
     }
 });
