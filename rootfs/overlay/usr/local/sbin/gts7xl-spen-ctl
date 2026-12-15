@@ -24,13 +24,29 @@ case "$1" in
     echo 1 > /var/lib/gts7xl-spen/calibrating
     notify_user "Шаг 1/2: зажмите кнопку и проведите пером ВПРАВО (→ ~10 см), затем отпустите"
     ;;
-  sens_up|sens_down)
+  sens_up|sens_down|faster|slower)
     M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
     if [ "$M" = "pointer" ]; then PFX="pointer"; LBL="указки"; else PFX="grip"; LBL="трекпада"; fi
-    CUR=$(cat /var/lib/gts7xl-spen/${PFX}_scale 2>/dev/null || echo "1.00")
-    NEW=$(python3 -c "s=float('$CUR') + (0.15 if '$1'=='sens_up' else -0.15); print(f'{max(0.30, min(2.50, s)):.2f}')")
-    echo "$NEW" > /var/lib/gts7xl-spen/${PFX}_scale
-    notify_user "Чувствительность ${LBL}: ${NEW}x"
+    DELTA="0.20"
+    [[ "$1" == "sens_down" || "$1" == "slower" ]] && DELTA="-0.20"
+    RES=$(python3 -c "
+import os
+d = '/var/lib/gts7xl-spen'
+os.makedirs(d, exist_ok=True)
+delta = float('$DELTA')
+vals = []
+for axis in ('x', 'y'):
+    fp = f'{d}/$PFX' + f'_scale_{axis}'
+    try: v = float(open(fp).read().strip())
+    except Exception:
+        try: v = float(open(f'{d}/$PFX' + '_scale').read().strip())
+        except Exception: v = 1.0
+    v = max(0.25, min(5.00, v + delta))
+    open(fp, 'w').write(f'{v:.2f}')
+    vals.append(f'{v:.2f}x')
+print(f'X: {vals[0]}, Y: {vals[1]}')
+")
+    notify_user "Чувствительность ${LBL}: ${RES}"
     ;;
   charge)
     notify_user "Зарядка и переподключение S Pen (подождите 15 сек)..."
