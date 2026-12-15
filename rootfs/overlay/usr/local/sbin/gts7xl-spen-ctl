@@ -22,7 +22,7 @@ case "$1" in
     ;;
   calibrate)
     echo 1 > /var/lib/gts7xl-spen/calibrating
-    notify_user "Зажмите кнопку и проведите пером СТРОГО ВПРАВО (~10 см), затем отпустите"
+    notify_user "Шаг 1/2: зажмите кнопку и проведите пером ВПРАВО (→ ~10 см), затем отпустите"
     ;;
   sens_up|sens_down)
     M=$(cat /var/lib/gts7xl-spen/mode 2>/dev/null)
