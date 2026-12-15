@@ -115,6 +115,14 @@ def main():
     if os.geteuid() != 0:
         print("Запустите через sudo: sudo gts7xl-bt-hid")
         sys.exit(1)
+    for pid in os.listdir("/proc"):
+        if pid.isdigit() and int(pid) != os.getpid():
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    if b"gts7xl-bt-hid" in f.read():
+                        os.kill(int(pid), 9)
+            except Exception:
+                pass
     kbd, tp = find_devices()
     if not kbd:
         print("Чехол-клавиатура не найдена!")
