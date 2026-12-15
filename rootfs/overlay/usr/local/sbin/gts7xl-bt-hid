@@ -184,12 +184,11 @@ class BtAgent(dbus.service.Object):
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
     def RequestPasskey(self, device):
         self._trust(device)
-        code_str = input("Введите 6-значный код с экрана телефона и нажмите Enter: ").strip()
-        return dbus.UInt32(int(code_str))
+        return dbus.UInt32(0)
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
     def RequestPinCode(self, device):
         self._trust(device)
-        return input("Введите PIN с экрана телефона и нажмите Enter: ").strip()
+        return "0000"
     @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
     def RequestConfirmation(self, device, passkey):
         print(f"Подтверждение кода: {passkey:06d}", flush=True)
