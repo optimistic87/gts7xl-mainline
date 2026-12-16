@@ -43,6 +43,16 @@ def find_devices():
         elif "Book Cover Touchpad" in d.name: tp = d
     return kbd, tp
 
+def ensure_device_role():
+    dr = "/sys/class/typec/port0/data_role"
+    try:
+        if os.path.exists(dr) and "[host]" in open(dr).read():
+            with open(dr, "w") as f:
+                f.write("device")
+            time.sleep(0.4)
+    except Exception:
+        pass
+
 def main():
     if os.geteuid() != 0:
         print("Запустите через sudo: sudo gts7xl-usb-hid")
@@ -52,14 +62,21 @@ def main():
         print("Чехол-клавиатура не найдена!")
         sys.exit(1)
 
-    subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "hid"], check=False)
-    for _ in range(20):
+    ensure_device_role()
+    for attempt in range(3):
+        if attempt > 0:
+            subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "none"], check=False)
+            time.sleep(0.5)
+        subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "hid"], check=False)
+        for _ in range(15):
+            if os.path.exists("/dev/hidg0") and os.path.exists("/dev/hidg1"):
+                break
+            time.sleep(0.1)
         if os.path.exists("/dev/hidg0") and os.path.exists("/dev/hidg1"):
             break
-        time.sleep(0.1)
 
     if not os.path.exists("/dev/hidg0"):
-        print("Устройство /dev/hidg0 не создано: нужно пересобрать ядро с CONFIG_USB_CONFIGFS_F_HID=y.")
+        print("Не удалось создать /dev/hidg0 (проверьте USB-кабель).")
         subprocess.run(["/usr/local/sbin/gts7xl-usb-mode", "gadget", "debug"], check=False)
         input("Нажмите Enter для выхода...")
         sys.exit(1)
@@ -72,7 +89,6 @@ def main():
 
     fd_kbd = os.open("/dev/hidg0", os.O_RDWR | os.O_NONBLOCK)
     fd_mse = os.open("/dev/hidg1", os.O_RDWR | os.O_NONBLOCK)
-
     print(f"\n=== USB-C HID АКТИВЕН (1000 Гц / 1 мс, скорость {speed:.2f}x) ===", flush=True)
     print("Подключите кабель USB-C к телефону / ПК / ТВ. Выход: Ctrl + Alt + Esc\n", flush=True)
 
@@ -80,22 +96,25 @@ def main():
         kbd.grab()
         if tp: tp.grab()
         mods = pbtns = tbtns = fingers = 0
-        keys = []
-        lx = ly = None
+        keys = []; lx = ly = None
         sx = sy = rx = ry = sacc = dist = 0.0
         touch = drag = False
-        tstart = ltap = 0.0
+        tstart = ltap = last_role_chk = 0.0
 
         def send_mouse(dx=0, dy=0, wheel=0):
             btns = pbtns | tbtns | (0x01 if drag else 0x00)
             try:
                 os.write(fd_mse, struct.pack("<Bbbb", btns, max(-127, min(127, dx)), max(-127, min(127, dy)), max(-127, min(127, wheel))))
-            except BlockingIOError:
+            except OSError:
                 pass
 
         inputs = [kbd.fd] + ([tp.fd] if tp else [])
         while True:
-            r, _, _ = select.select(inputs, [], [], 0.05)
+            r, _, _ = select.select(inputs, [], [], 0.25)
+            now = time.monotonic()
+            if now - last_role_chk > 1.0:
+                ensure_device_role(); last_role_chk = now
+
             if kbd.fd in r:
                 for ev in kbd.read():
                     if ev.type == ecodes.EV_KEY and ev.value in (0, 1):
@@ -114,7 +133,7 @@ def main():
                             print(f"Скорость тачпада: {speed:.2f}x", flush=True)
                         try:
                             os.write(fd_kbd, bytes([mods, 0x00] + (keys + [0]*6)[:6]))
-                        except BlockingIOError:
+                        except OSError:
                             pass
 
             if tp and tp.fd in r:
@@ -150,15 +169,14 @@ def main():
                             if w != 0: sacc -= w; send_mouse(0, 0, -w)
                         else:
                             alpha = min(1.0, 0.80 + d / 16.0)
-                            sx = alpha * rdx + (1.0 - alpha) * sx
-                            sy = alpha * rdy + (1.0 - alpha) * sy
+                            sx = alpha * rdx + (1.0 - alpha) * sx; sy = alpha * rdy + (1.0 - alpha) * sy
                             sd = (sx*sx + sy*sy) ** 0.5
                             accel = speed * (0.70 + 1.30 * (min(sd, 45.0) / 45.0) ** 1.15)
                             rx += sx * accel; ry += sy * accel
                             mx, my = int(rx), int(ry); rx -= mx; ry -= my
                             if mx or my: send_mouse(mx, my, 0)
                         rdx = rdy = 0
-    except (KeyboardInterrupt, OSError):
+    except KeyboardInterrupt:
         pass
     finally:
         for d in (kbd, tp):
