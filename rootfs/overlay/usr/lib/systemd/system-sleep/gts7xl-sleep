@@ -8,9 +8,6 @@ pre/*)
 		systemctl -q is-active "$s" && echo "$s"
 	done > $STATE/sensors
 	[ -s $STATE/sensors ] && systemctl stop $(cat $STATE/sensors)
-	for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
-		[ -e "$node" ] && echo 5 > "$node" 2>/dev/null || true
-	done
 	if [ -e /sys/bus/pci/devices/0000:00:00.0/remove ]; then
 		echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove && touch $STATE/pci
 	fi
