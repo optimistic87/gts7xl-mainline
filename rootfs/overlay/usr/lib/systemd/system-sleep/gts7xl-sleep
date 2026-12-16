@@ -1,20 +1,38 @@
 #!/bin/sh
-# Deeper sleep for the Tab S7+.
-#  - Wi-Fi: with a device behind it the PCIe controller keeps its clocks (and
-#    the CXO) on through suspend. Removing the root port lets it power down;
-#    a rescan after wake brings Wi-Fi back and NetworkManager reconnects.
-#  - Sensors: the DSP streams wake the CPU many times a second.
-#    The file service goes too: the SLPI calls it during suspend, and with
-#    the server frozen sensor_process crashes and restarts on wake.
-SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gts7xl-sensord-motion@mag gts7xl-sensord-motion@compass gts7xl-sensord-fs"
+SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gts7xl-sensord-motion@mag gts7xl-sensord-motion@compass gts7xl-sensord-fs gts7xl-spen"
 STATE=/run/gts7xl-sleep
+UID_USER=$(id -u user 2>/dev/null || echo 1000)
+
+audio_suspend() {
+	[ -S "/run/user/$UID_USER/pulse/native" ] || return 0
+	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER pactl list short sinks 2>/dev/null | awk '{print \$1}' | xargs -r -n1 pactl suspend-sink $1" >/dev/null 2>&1 || true
+	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER pactl list short sources 2>/dev/null | awk '{print \$1}' | xargs -r -n1 pactl suspend-source $1" >/dev/null 2>&1 || true
+}
+
 case "$1/$2" in
 pre/*)
 	mkdir -p $STATE
+	# 1. Останавливаем датчики и демон S Pen + выключаем катушку зарядки пера
 	for s in $SENSORS; do
 		systemctl -q is-active "$s" && echo "$s"
 	done > $STATE/sensors
 	[ -s $STATE/sensors ] && systemctl stop $(cat $STATE/sensors)
+	for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
+		[ -e "$node" ] && echo 5 > "$node" 2>/dev/null || true
+	done
+
+	# 2. Усыпляем все аудиопотоки PipeWire / EasyEffects, чтобы ADSP ушёл в сон
+	audio_suspend 1
+
+	# 3. Переводим CPU в powersave и USB-контроллеры в autosuspend на время сна
+	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+		[ -w "$g" ] && echo powersave > "$g" 2>/dev/null || true
+	done
+	for u in /sys/bus/usb/devices/*/power/control; do
+		[ -w "$u" ] && echo auto > "$u" 2>/dev/null || true
+	done
+
+	# 4. Отключаем корневой порт PCIe Wi-Fi
 	if [ -e /sys/bus/pci/devices/0000:00:00.0/remove ]; then
 		echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove && touch $STATE/pci
 	fi
@@ -22,6 +40,10 @@ pre/*)
 post/*)
 	[ -e $STATE/pci ] && echo 1 > /sys/bus/pci/rescan
 	rm -f $STATE/pci
+	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+		[ -w "$g" ] && echo schedutil > "$g" 2>/dev/null || true
+	done
+	audio_suspend 0
 	[ -s $STATE/sensors ] && systemctl start --no-block $(cat $STATE/sensors)
 	rm -f $STATE/sensors
 	;;
