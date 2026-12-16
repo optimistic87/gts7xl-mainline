@@ -39,7 +39,7 @@ pacman -Syu --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
 # Sensor DSP client, see sensord/ in the project. gcc only for the build.
 if [ -d /tmp/gts7xl-sensord-src ]; then
 	pacman -Q gcc >/dev/null 2>&1 && HAD_GCC=1 || HAD_GCC=
-	pacman -S --noconfirm --needed gcc make
+	pacman -S --noconfirm zram-generator --needed gcc make
 	make -C /tmp/gts7xl-sensord-src install install-autostart
 	[ -n "$HAD_GCC" ] || pacman -Rns --noconfirm gcc
 	rm -rf /tmp/gts7xl-sensord-src
@@ -196,7 +196,7 @@ for k in /usr/lib/modules/*/; do depmod -a "$(basename "$k")"; done
 # Snapshots on btrfs: one before and after each pacman run (snap-pac), the last
 # 10 kept; rescue mode (Vol Up at power on) rolls back to any of them
 if [ "$(findmnt -no FSTYPE / 2>/dev/null)" = btrfs ]; then
-	pacman -S --noconfirm --needed snapper snap-pac
+	pacman -S --noconfirm zram-generator --needed snapper snap-pac
 	mkdir -p /etc/snapper/configs
 	sed -e 's/^ALLOW_GROUPS=.*/ALLOW_GROUPS="wheel"/' -e 's/^SYNC_ACL=.*/SYNC_ACL="yes"/' \
 		-e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' -e 's/^NUMBER_LIMIT=.*/NUMBER_LIMIT="10"/' \
