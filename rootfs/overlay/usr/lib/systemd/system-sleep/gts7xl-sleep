@@ -3,16 +3,9 @@ SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gt
 STATE=/run/gts7xl-sleep
 UID_USER=$(id -u user 2>/dev/null || echo 1000)
 
-audio_suspend() {
-	[ -S "/run/user/$UID_USER/pulse/native" ] || return 0
-	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER pactl list short sinks 2>/dev/null | awk '{print \$1}' | xargs -r -n1 pactl suspend-sink $1" >/dev/null 2>&1 || true
-	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER pactl list short sources 2>/dev/null | awk '{print \$1}' | xargs -r -n1 pactl suspend-source $1" >/dev/null 2>&1 || true
-}
-
 case "$1/$2" in
 pre/*)
 	mkdir -p $STATE
-	# 1. Останавливаем датчики и демон S Pen + выключаем катушку зарядки пера
 	for s in $SENSORS; do
 		systemctl -q is-active "$s" && echo "$s"
 	done > $STATE/sensors
@@ -21,10 +14,9 @@ pre/*)
 		[ -e "$node" ] && echo 5 > "$node" 2>/dev/null || true
 	done
 
-	# 2. Усыпляем все аудиопотоки PipeWire / EasyEffects, чтобы ADSP ушёл в сон
-	audio_suspend 1
+	# Останавливаем PipeWire/WirePlumber, чтобы закрыть pcm0p/pcm1c и усыпить ADSP
+	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER systemctl --user stop wireplumber.service pipewire-pulse.service pipewire.service pipewire-pulse.socket pipewire.socket" >/dev/null 2>&1 || true
 
-	# 3. Переводим CPU в powersave и USB-контроллеры в autosuspend на время сна
 	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
 		[ -w "$g" ] && echo powersave > "$g" 2>/dev/null || true
 	done
@@ -32,7 +24,6 @@ pre/*)
 		[ -w "$u" ] && echo auto > "$u" 2>/dev/null || true
 	done
 
-	# 4. Отключаем корневой порт PCIe Wi-Fi
 	if [ -e /sys/bus/pci/devices/0000:00:00.0/remove ]; then
 		echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove && touch $STATE/pci
 	fi
@@ -43,7 +34,7 @@ post/*)
 	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
 		[ -w "$g" ] && echo schedutil > "$g" 2>/dev/null || true
 	done
-	audio_suspend 0
+	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service" >/dev/null 2>&1 || true
 	[ -s $STATE/sensors ] && systemctl start --no-block $(cat $STATE/sensors)
 	rm -f $STATE/sensors
 	;;
