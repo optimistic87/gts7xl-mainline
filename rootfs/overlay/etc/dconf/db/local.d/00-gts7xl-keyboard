@@ -1,0 +1,7 @@
+[org/gnome/desktop/input-sources]
+sources=[('xkb', 'us'), ('xkb', 'ru')]
+xkb-options=[]
+
+[org/gnome/desktop/wm/keybindings]
+switch-input-source=['<Alt>Shift_L', '<Shift>Alt_L', '<Super>space']
+switch-input-source-backward=['<Alt><Control>Shift_L']
