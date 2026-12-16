@@ -1,8 +1,6 @@
 #!/bin/sh
 SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gts7xl-sensord-motion@mag gts7xl-sensord-motion@compass gts7xl-sensord-fs gts7xl-spen"
 STATE=/run/gts7xl-sleep
-UID_USER=$(id -u user 2>/dev/null || echo 1000)
-
 case "$1/$2" in
 pre/*)
 	mkdir -p $STATE
@@ -13,17 +11,6 @@ pre/*)
 	for node in /sys/bus/i2c/drivers/samsung-w90xx/*/ble_charge; do
 		[ -e "$node" ] && echo 5 > "$node" 2>/dev/null || true
 	done
-
-	# Останавливаем PipeWire/WirePlumber, чтобы закрыть pcm0p/pcm1c и усыпить ADSP
-	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER systemctl --user stop wireplumber.service pipewire-pulse.service pipewire.service pipewire-pulse.socket pipewire.socket" >/dev/null 2>&1 || true
-
-	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-		[ -w "$g" ] && echo powersave > "$g" 2>/dev/null || true
-	done
-	for u in /sys/bus/usb/devices/*/power/control; do
-		[ -w "$u" ] && echo auto > "$u" 2>/dev/null || true
-	done
-
 	if [ -e /sys/bus/pci/devices/0000:00:00.0/remove ]; then
 		echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove && touch $STATE/pci
 	fi
@@ -31,10 +18,6 @@ pre/*)
 post/*)
 	[ -e $STATE/pci ] && echo 1 > /sys/bus/pci/rescan
 	rm -f $STATE/pci
-	for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
-		[ -w "$g" ] && echo schedutil > "$g" 2>/dev/null || true
-	done
-	su - user -c "XDG_RUNTIME_DIR=/run/user/$UID_USER systemctl --user start pipewire.socket pipewire-pulse.socket wireplumber.service" >/dev/null 2>&1 || true
 	[ -s $STATE/sensors ] && systemctl start --no-block $(cat $STATE/sensors)
 	rm -f $STATE/sensors
 	;;
