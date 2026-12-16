@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=EasyEffects Routing Fix
-Exec=sh -c "dconf write /com/github/wwmm/easyeffects/process-all-outputs false; dconf write /com/github/wwmm/easyeffects/use-default-output-device false; dconf write /com/github/wwmm/easyeffects/output-device \"'speakers'\""
+Exec=sh -c "dconf write /com/github/wwmm/easyeffects/process-all-outputs false; dconf write /com/github/wwmm/easyeffects/process-all-inputs false; dconf write /com/github/wwmm/easyeffects/use-default-output-device false; dconf write /com/github/wwmm/easyeffects/use-default-input-device false; dconf write /com/github/wwmm/easyeffects/output-device \"'limited'\""
 Hidden=true
 NoDisplay=true
