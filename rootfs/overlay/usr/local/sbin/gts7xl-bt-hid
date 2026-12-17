@@ -141,6 +141,7 @@ class Advertisement(dbus.service.Object):
             "Type": dbus.String("peripheral"),
             "ServiceUUIDs": dbus.Array([dbus.String("1812")], signature="s"),
             "LocalName": dbus.String("Tab S7+ KBD"),
+            "Appearance": dbus.UInt16(0x03C1),
             "Discoverable": dbus.Boolean(True),
         }
     @dbus.service.method(LE_ADV, in_signature="", out_signature="")
@@ -195,7 +196,7 @@ def set_le_only_daemon(enable):
     if enable:
         os.makedirs(dropin_dir, exist_ok=True)
         with open(cfg, "w") as f:
-            f.write("[General]\nName = Tab S7+ KBD\nControllerMode = le\nPrivacy = device\nJustWorksRepairing = always\n\n[Policy]\nAutoEnable = true\n")
+            f.write("[General]\nName = Tab S7+ KBD\nControllerMode = le\nPrivacy = off\nJustWorksRepairing = always\n\n[Policy]\nAutoEnable = true\n")
         with open(dropin, "w") as f:
             f.write(f"[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd -f {cfg}\n")
     else:
@@ -289,11 +290,11 @@ def main():
     hid_svc.add_char(Characteristic(bus, 2, "00002a4c-0000-1000-8000-00805f9b34fb", ["write-without-response"], hid_svc, b"\x00"))
     hid_svc.add_char(Characteristic(bus, 3, "00002a4e-0000-1000-8000-00805f9b34fb", ["read", "write-without-response"], hid_svc, b"\x01"))
 
-    kbd_rep = Characteristic(bus, 4, "00002a4d-0000-1000-8000-00805f9b34fb", ["encrypt-read", "encrypt-notify"], hid_svc, b"\x00"*8, on_sub)
+    kbd_rep = Characteristic(bus, 4, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*8, on_sub)
     kbd_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], kbd_rep, b"\x01\x01"))
     hid_svc.add_char(kbd_rep)
 
-    mouse_rep = Characteristic(bus, 5, "00002a4d-0000-1000-8000-00805f9b34fb", ["encrypt-read", "encrypt-notify"], hid_svc, b"\x00"*4, on_sub)
+    mouse_rep = Characteristic(bus, 5, "00002a4d-0000-1000-8000-00805f9b34fb", ["read", "notify"], hid_svc, b"\x00"*4, on_sub)
     mouse_rep.add_desc(Descriptor(bus, 0, "00002908-0000-1000-8000-00805f9b34fb", ["read"], mouse_rep, b"\x02\x01"))
     hid_svc.add_char(mouse_rep)
     app.add_service(hid_svc)
