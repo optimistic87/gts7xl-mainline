@@ -2,7 +2,7 @@
 # S Pen button and air gestures over Bluetooth LE, through BlueZ and uinput.
 # Protocol from LineageOS SPenActions. The pen only advertises for a few
 # seconds after its charging is toggled through the digitizer.
-import fcntl, math, glob, grp, os, struct, subprocess, time
+import fcntl, math, glob, grp, os, select, struct, subprocess, threading, time
 
 import dbus
 import dbus.mainloop.glib
@@ -172,6 +172,63 @@ class Pen:
                                      path_keyword="path")
         GLib.timeout_add_seconds(5, self.tick)
         GLib.idle_add(lambda: self.tick() and False)
+        threading.Thread(target=self._watch_dock, daemon=True).start()
+
+    def _watch_dock(self):
+        # Слушаем аппаратный датчик примагничивания стилуса (EV_SW=5, SW_PEN_INSERTED=15)
+        fds = {}
+        while True:
+            for path in glob.glob("/dev/input/event*"):
+                if path not in fds:
+                    try:
+                        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+                        sw_bits = bytearray(8)
+                        fcntl.ioctl(fd, 0x80084525, sw_bits)  # EVIOCGBIT(EV_SW, 8)
+                        if sw_bits[1] & (1 << 7):  # bit 15 = SW_PEN_INSERTED
+                            fds[path] = fd
+                        else:
+                            os.close(fd)
+                    except OSError:
+                        pass
+            if not fds:
+                time.sleep(2.0)
+                continue
+            r, _, _ = select.select(list(fds.values()), [], [], 2.0)
+            for fd in r:
+                try:
+                    data = os.read(fd, 24 * 16)
+                    for off in range(0, len(data) - 23, 24):
+                        _, _, etype, ecode, eval_ = struct.unpack_from("<qqHHi", data, off)
+                        if etype == 5 and ecode == 15 and eval_ == 1:
+                            GLib.idle_add(self.claim_attached_pen)
+                except OSError:
+                    pass
+
+    def claim_attached_pen(self):
+        now = time.monotonic()
+        if now - getattr(self, "_last_claim", 0.0) < 4.0:
+            return False
+        self._last_claim = now
+        update_status(None, "S Pen примагничен", "Перехват и подключение стилуса...")
+        def _bg_claim():
+            toggle_charging()
+            GLib.idle_add(self._finish_claim)
+        threading.Thread(target=_bg_claim, daemon=True).start()
+        return False
+
+    def _finish_claim(self):
+        try:
+            path, adapter = self.adapter()
+            if path and adapter["Powered"]:
+                self.forget_unpaired()
+                obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
+                if not adapter["Discovering"]:
+                    obj.SetDiscoveryFilter({"Transport": "le"})
+                    obj.StartDiscovery()
+                    GLib.timeout_add_seconds(6, lambda: obj.StopDiscovery() if adapter["Discovering"] else False)
+        except Exception as e:
+            print("claim_attached_pen:", e, flush=True)
+        return False
 
     def objects(self):
         manager = dbus.Interface(self.bus.get_object(BLUEZ, "/"), "org.freedesktop.DBus.ObjectManager")
