@@ -201,8 +201,15 @@ class Pen:
         if now - getattr(self, "_last_claim", 0.0) < 4.0:
             return False
         self._last_claim = now
-        update_status(None, "S Pen примагничен", "Перехват и подключение стилуса...")
+        update_status("...", "S Pen примагничен", "Перехват и подключение стилуса...")
         def _bg_claim():
+            for rst in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/pen_ble_reset"):
+                try:
+                    with open(rst, "w") as f:
+                        f.write("1")
+                except OSError:
+                    pass
+            time.sleep(0.3)
             toggle_charging()
             GLib.idle_add(self._finish_claim)
         threading.Thread(target=_bg_claim, daemon=True).start()
