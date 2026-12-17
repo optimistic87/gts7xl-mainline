@@ -13,7 +13,7 @@ for i in $(seq 1 20); do [ -e /proc/asound/card0 ] && break; sleep 0.5; done
 
 for d in /sys/bus/i2c/devices/11-004[0-3]; do echo on > $d/power/control; done
 for a in FL FR RL RR; do
-    amixer -q -c 0 sset "$a Analog PCM" 13
+    amixer -q -c 0 sset "$a Analog PCM" 16
     amixer -q -c 0 sset "$a Digital PCM" 740
     amixer -q -c 0 cset name="$a DSP1 Preload Switch" 1
     amixer -q -c 0 cset name="$a DSP RX2 Source" ASPRX1
