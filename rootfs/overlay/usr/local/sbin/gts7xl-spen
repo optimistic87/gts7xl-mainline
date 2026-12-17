@@ -175,34 +175,26 @@ class Pen:
         threading.Thread(target=self._watch_dock, daemon=True).start()
 
     def _watch_dock(self):
-        # Слушаем аппаратный датчик примагничивания стилуса (EV_SW=5, SW_PEN_INSERTED=15)
-        fds = {}
+        import evdev
         while True:
-            for path in glob.glob("/dev/input/event*"):
-                if path not in fds:
-                    try:
-                        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-                        sw_bits = bytearray(8)
-                        fcntl.ioctl(fd, 0x80084525, sw_bits)  # EVIOCGBIT(EV_SW, 8)
-                        if sw_bits[1] & (1 << 7):  # bit 15 = SW_PEN_INSERTED
-                            fds[path] = fd
-                        else:
-                            os.close(fd)
-                    except OSError:
-                        pass
-            if not fds:
+            pen_dev = None
+            for path in evdev.list_devices():
+                try:
+                    d = evdev.InputDevice(path)
+                    if "Wacom W90xx" in d.name:
+                        pen_dev = d
+                        break
+                except Exception:
+                    pass
+            if not pen_dev:
                 time.sleep(2.0)
                 continue
-            r, _, _ = select.select(list(fds.values()), [], [], 2.0)
-            for fd in r:
-                try:
-                    data = os.read(fd, 24 * 16)
-                    for off in range(0, len(data) - 23, 24):
-                        _, _, etype, ecode, eval_ = struct.unpack_from("<qqHHi", data, off)
-                        if etype == 5 and ecode == 15 and eval_ == 1:
-                            GLib.idle_add(self.claim_attached_pen)
-                except OSError:
-                    pass
+            try:
+                for ev in pen_dev.read_loop():
+                    if ev.type == 5 and ev.code == 15 and ev.value == 1:
+                        GLib.idle_add(self.claim_attached_pen)
+            except Exception:
+                time.sleep(1.0)
 
     def claim_attached_pen(self):
         now = time.monotonic()
