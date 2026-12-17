@@ -198,7 +198,7 @@ def set_le_only_daemon(enable):
         with open(cfg, "w") as f:
             f.write("[General]\nName = Tab S7+ KBD\nControllerMode = le\nPrivacy = off\nJustWorksRepairing = always\n\n[Policy]\nAutoEnable = true\n")
         with open(dropin, "w") as f:
-            f.write(f"[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd -f {cfg}\n")
+            f.write(f"[Service]\nExecStart=\nExecStart=/usr/lib/bluetooth/bluetoothd -f {cfg} --noplugin=a2dp,avrcp,hog,input,network\n")
     else:
         for p in (dropin, cfg):
             if os.path.exists(p): os.remove(p)
