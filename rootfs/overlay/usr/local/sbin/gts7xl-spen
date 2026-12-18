@@ -659,42 +659,46 @@ class Pen:
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
-            if mode == "pointer" and speed >= 4.0:
+            if mode == "pointer" and speed >= 2.5:
                 ring = getattr(self, "p_ring", None)
                 if ring is None:
                     ring = []
                     self.p_ring = ring
                 ring.append((mx_in, my_in))
-                if len(ring) > 12:
+                if len(ring) > 22:
                     ring.pop(0)
-                if len(ring) >= 5 and not getattr(self, "p_zooming", False):
+                if len(ring) >= 6:
                     r_path = sum((x * x + y * y) ** 0.5 for x, y in ring)
                     r_dx = sum(x for x, _ in ring)
                     r_dy = sum(y for _, y in ring)
                     r_net = (r_dx * r_dx + r_dy * r_dy) ** 0.5
                     r_turn = 0.0
+                    turns = []
                     rp = None
                     for x, y in ring:
-                        if (x * x + y * y) < 4.0:
+                        if (x * x + y * y) < 3.0:
                             continue
                         if rp is not None:
-                            r_turn += math.atan2(rp[0] * y - rp[1] * x, rp[0] * x + rp[1] * y)
+                            a = math.atan2(rp[0] * y - rp[1] * x, rp[0] * x + rp[1] * y)
+                            if abs(a) < 1.5:
+                                r_turn += a
+                                turns.append(a)
                         rp = (x, y)
-                    if r_path >= 95 and abs(r_turn) >= 1.6 and r_net < r_path * 0.68:
-                        self.p_zooming = True
-                        self.tx = self.ty = 0.0
-                        self.pinch_r = 240.0
-                        self.touch.begin(self.pinch_r)
-                prev_p = getattr(self, "p_prev_vec", None)
-                if prev_p is not None and getattr(self, "p_zooming", False):
-                    ppx, ppy = prev_p
-                    ang_p = math.atan2(ppx * py - ppy * px, ppx * px + ppy * py)
-                    if abs(ang_p) < 1.8:
-                        step = speed * 0.45 * (1.0 if ang_p >= 0 else -1.0)
+                    if not getattr(self, "p_zooming", False):
+                        if r_path >= 85 and abs(r_turn) >= 1.85 and r_net < r_path * 0.62:
+                            self.p_zooming = True
+                            self.p_zoom_dir = 1.0 if r_turn > 0 else -1.0
+                            self.tx = self.ty = 0.0
+                            self.pinch_r = 240.0
+                            self.touch.begin(self.pinch_r)
+                    else:
+                        recent_turn = sum(turns[-4:]) if turns else 0.0
+                        if abs(recent_turn) > 0.35:
+                            self.p_zoom_dir = 1.0 if recent_turn > 0 else -1.0
+                        step = speed * 0.48 * getattr(self, "p_zoom_dir", 1.0)
                         r = max(45.0, min(720.0, getattr(self, "pinch_r", 240.0) + step))
                         self.pinch_r = r
                         self.touch.update(r)
-                self.p_prev_vec = (px, py)
             if not getattr(self, "p_zooming", False):
                 self.tx = getattr(self, "tx", 0.0) + mx_in
                 self.ty = getattr(self, "ty", 0.0) + my_in
