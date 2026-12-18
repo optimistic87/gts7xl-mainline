@@ -582,9 +582,21 @@ class Pen:
                 ang_step = math.atan2(px * dy - py * dx, px * dx + py * dy)
                 if abs(ang_step) < 1.8:
                     tsum = getattr(self, "g_turn_sum", 0.0) + ang_step
-                    if abs(tsum) >= 2.35 and path_len >= 130:
-                        do_action(self.keys, "circle_cw" if tsum > 0 else "circle_ccw")
-                        self.g_circle_fired = True
+                    if abs(tsum) >= 2.6 and path_len >= 140:
+                        g_name = "circle_cw" if tsum > 0 else "circle_ccw"
+                        acts = dict(DEFAULT_ACTIONS)
+                        try:
+                            with open(ACTIONS_FILE) as af:
+                                for l in af:
+                                    k, _, v = l.strip().partition("=")
+                                    acts[k] = v
+                        except OSError:
+                            pass
+                        chosen = acts.get(g_name)
+                        one_shot = {"magnifier", "playpause", "mute", "screenshot", "enter", "escape", "space"}
+                        if not (chosen in one_shot and getattr(self, "g_circle_fired", False)):
+                            do_action(self.keys, g_name)
+                            self.g_circle_fired = True
                         tsum = 0.0
                     self.g_turn_sum = tsum
             self.g_prev_vec = (dx, dy)
