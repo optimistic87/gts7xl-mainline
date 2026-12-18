@@ -83,32 +83,70 @@ class TouchPinch:
             (0x36, 0, 1751),   # ABS_MT_POSITION_Y
         ]
         for code, lo, hi in axes:
-            fcntl.ioctl(self.fd, 0x40045567, code)  # UI_SET_ABSBIT
+            fcntl.ioctl(self.fd, 0x40045567, code)
             abs_setup = struct.pack("<Hxxiiiiii", code, 0, lo, hi, 0, 0, 10)
-            fcntl.ioctl(self.fd, 0x401c5504, abs_setup)  # UI_ABS_SETUP
+            fcntl.ioctl(self.fd, 0x401c5504, abs_setup)
         setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5351, 1, b"S Pen Touch", 0)
         fcntl.ioctl(self.fd, 0x405c5503, setup)
         fcntl.ioctl(self.fd, 0x5501)
         self.tid = 1
-        self.active = False
+        self.mode = None  # None | "drag" | "pinch"
+        self.cx = 1400
+        self.cy = 876
 
     def _ev(self, t, c, v):
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
 
-    def _get_center(self):
-        cx = int(getattr(self, "cur_x", 1400))
-        cy = int(getattr(self, "cur_y", 876))
+    def sync_ptr(self):
         try:
             with open("/tmp/spen-pointer") as f:
                 parts = f.read().strip().split()
                 if len(parts) == 2:
-                    cx, cy = int(parts[0]), int(parts[1])
+                    self.cur_x = max(0, min(2799, int(parts[0])))
+                    self.cur_y = max(0, min(1751, int(parts[1])))
         except Exception:
             pass
-        return max(260, min(2540, cx)), max(120, min(1630, cy))
+
+    def _get_center(self):
+        self.sync_ptr()
+        cx = int(getattr(self, "cur_x", 1400))
+        cy = int(getattr(self, "cur_y", 876))
+        return max(380, min(2420, cx)), max(160, min(1590, cy))
+
+    def drag_begin(self):
+        self.sync_ptr()
+        x = max(20, min(2779, int(getattr(self, "cur_x", 1400))))
+        y = max(20, min(1731, int(getattr(self, "cur_y", 876))))
+        self.drag_x, self.drag_y = float(x), float(y)
+        self.mode = "drag"
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, self.tid)
+        self._ev(3, 0x35, x)
+        self._ev(3, 0x36, y)
+        self._ev(EV_KEY, 330, 1)
+        self._ev(3, 0x00, x)
+        self._ev(3, 0x01, y)
+        self._ev(EV_SYN, 0, 0)
+        self.tid = (self.tid + 1) % 60000 + 1
+
+    def drag_move(self, dx, dy):
+        if self.mode != "drag":
+            self.drag_begin()
+        self.drag_x = max(10.0, min(2789.0, self.drag_x + dx))
+        self.drag_y = max(10.0, min(1741.0, self.drag_y + dy))
+        ix, iy = int(self.drag_x), int(self.drag_y)
+        self.cur_x, self.cur_y = ix, iy
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x35, ix)
+        self._ev(3, 0x36, iy)
+        self._ev(3, 0x00, ix)
+        self._ev(3, 0x01, iy)
+        self._ev(EV_SYN, 0, 0)
 
     def begin(self, radius=220):
-        self.active = True
+        if self.mode == "drag":
+            self.end()
+        self.mode = "pinch"
         self.cx, self.cy = self._get_center()
         cx, cy = self.cx, self.cy
         r = max(40, min(750, int(radius)))
@@ -127,10 +165,10 @@ class TouchPinch:
         self.tid = (self.tid + 2) % 60000 + 1
 
     def update(self, radius):
-        if not self.active:
+        if self.mode != "pinch":
             self.begin(radius)
             return
-        cx, cy = getattr(self, "cx", 1400), getattr(self, "cy", 876)
+        cx, cy = self.cx, self.cy
         r = max(40, min(750, int(radius)))
         self._ev(3, 0x2f, 0)
         self._ev(3, 0x35, cx - r)
@@ -143,16 +181,17 @@ class TouchPinch:
         self._ev(EV_SYN, 0, 0)
 
     def end(self):
-        if not self.active:
+        if not self.mode:
             return
-        self.active = False
+        prev_mode = self.mode
+        self.mode = None
         self._ev(3, 0x2f, 0)
         self._ev(3, 0x39, -1)
-        self._ev(3, 0x2f, 1)
-        self._ev(3, 0x39, -1)
+        if prev_mode == "pinch":
+            self._ev(3, 0x2f, 1)
+            self._ev(3, 0x39, -1)
         self._ev(EV_KEY, 330, 0)
         self._ev(EV_SYN, 0, 0)
-
 
 class Keys:
     def __init__(self):
@@ -717,10 +756,14 @@ class Pen:
                         self.pinch_r = r
                         self.touch.update(r)
             if not getattr(self, "p_zooming", False):
-                self.tx = getattr(self, "tx", 0.0) + mx_in
-                self.ty = getattr(self, "ty", 0.0) + my_in
-                if not getattr(self, "pump_id", None):
-                    self.pump_id = GLib.timeout_add(8, self._pump_pointer)
+                if getattr(self, "gesture", False):
+                    self.tx = self.ty = 0.0
+                    self.touch.drag_move(mx_in, my_in)
+                else:
+                    self.tx = getattr(self, "tx", 0.0) + mx_in
+                    self.ty = getattr(self, "ty", 0.0) + my_in
+                    if not getattr(self, "pump_id", None):
+                        self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             return
 
         samples = getattr(self, "g_samples", None)
