@@ -67,6 +67,80 @@ def update_status(text, notify_title=None, notify_body=None):
             f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2500 -i input-tablet \"{notify_title}\" \"{notify_body}\""
         ])
 
+class TouchPinch:
+    def __init__(self):
+        self.fd = os.open("/dev/uinput", os.O_WRONLY)
+        fcntl.ioctl(self.fd, 0x40045564, EV_KEY)
+        fcntl.ioctl(self.fd, 0x40045565, 330)  # BTN_TOUCH
+        fcntl.ioctl(self.fd, 0x40045564, 3)       # EV_ABS
+        fcntl.ioctl(self.fd, 0x4004556e, 1)       # UI_SET_PROPBIT: INPUT_PROP_DIRECT
+        axes = [
+            (0x00, 0, 2799),   # ABS_X
+            (0x01, 0, 1751),   # ABS_Y
+            (0x2f, 0, 1),      # ABS_MT_SLOT
+            (0x39, 0, 65535),  # ABS_MT_TRACKING_ID
+            (0x35, 0, 2799),   # ABS_MT_POSITION_X
+            (0x36, 0, 1751),   # ABS_MT_POSITION_Y
+        ]
+        for code, lo, hi in axes:
+            fcntl.ioctl(self.fd, 0x40045567, code)  # UI_SET_ABSBIT
+            abs_setup = struct.pack("<Hxxiiiiii", code, 0, lo, hi, 0, 0, 10)
+            fcntl.ioctl(self.fd, 0x401c5504, abs_setup)  # UI_ABS_SETUP
+        setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5351, 1, b"S Pen Touch", 0)
+        fcntl.ioctl(self.fd, 0x405c5503, setup)
+        fcntl.ioctl(self.fd, 0x5501)
+        self.tid = 1
+        self.active = False
+
+    def _ev(self, t, c, v):
+        os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
+
+    def begin(self, radius=220):
+        self.active = True
+        cx, cy = 1400, 876
+        r = max(40, min(750, int(radius)))
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, self.tid)
+        self._ev(3, 0x35, cx - r)
+        self._ev(3, 0x36, cy)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x39, self.tid + 1)
+        self._ev(3, 0x35, cx + r)
+        self._ev(3, 0x36, cy)
+        self._ev(EV_KEY, 330, 1)
+        self._ev(3, 0x00, cx - r)
+        self._ev(3, 0x01, cy)
+        self._ev(EV_SYN, 0, 0)
+        self.tid = (self.tid + 2) % 60000 + 1
+
+    def update(self, radius):
+        if not self.active:
+            self.begin(radius)
+            return
+        cx, cy = 1400, 876
+        r = max(40, min(750, int(radius)))
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x35, cx - r)
+        self._ev(3, 0x36, cy)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x35, cx + r)
+        self._ev(3, 0x36, cy)
+        self._ev(3, 0x00, cx - r)
+        self._ev(3, 0x01, cy)
+        self._ev(EV_SYN, 0, 0)
+
+    def end(self):
+        if not self.active:
+            return
+        self.active = False
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, -1)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x39, -1)
+        self._ev(EV_KEY, 330, 0)
+        self._ev(EV_SYN, 0, 0)
+
+
 class Keys:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
@@ -179,6 +253,7 @@ class Pen:
     def __init__(self):
         self.bus = dbus.SystemBus()
         self.keys = Keys()
+        self.touch = TouchPinch()
         self.pens = {}
         self.char_to_dev = {}
         self.bat_to_dev = {}
@@ -489,6 +564,7 @@ class Pen:
             "gestures": ("S Pen: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
             "pointer": ("S Pen: Воздушная указка", "Двигайте пером в воздухе как указкой"),
             "trackpad": ("S Pen: Трекпад (на столе)", "Ведите пером по столу как по графическому планшету"),
+            "pinch": ("S Pen: Щипок пальцами (Zoom)", "Зажмите кнопку и ведите вверх/вправо для увеличения, вниз/влево — для уменьшения"),
         }
         title, body = titles.get(mode, titles["gestures"])
         subprocess.Popen([
@@ -560,6 +636,17 @@ class Pen:
             self.cal_dx = getattr(self, "cal_dx", 0.0) + dx
             self.cal_dy = getattr(self, "cal_dy", 0.0) + dy
             self.gesture = True
+            return
+
+        if mode == "pinch":
+            delta = (-dy * 0.45) + (dx * 0.30)
+            if abs(delta) < 0.8:
+                return
+            self.gesture = True
+            r = getattr(self, "pinch_r", 220.0) + delta
+            r = max(45.0, min(720.0, r))
+            self.pinch_r = r
+            self.touch.update(r)
             return
 
         if mode in ("pointer", "trackpad"):
@@ -767,7 +854,7 @@ class Pen:
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.60:
                     self.last_click = 0
-                    order = ["gestures", "pointer", "trackpad"]
+                    order = ["gestures", "pointer", "trackpad", "pinch"]
                     cur = self.get_mode()
                     new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "pointer"
                     self.set_mode(new_mode)
@@ -779,6 +866,8 @@ class Pen:
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
+            self.touch.end()
+            self.pinch_r = 220.0
             self.down = False
             self.gesture = False
             self.long_fired = False
