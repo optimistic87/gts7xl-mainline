@@ -709,8 +709,6 @@ class Pen:
             self.ndx = getattr(self, "ndx", 0.0) + mx_in
             self.ndy = getattr(self, "ndy", 0.0) + my_in
             if (self.sx + self.sy) > 45:
-                if not self.gesture and (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.25:
-                    self.finger_drag = True
                 self.gesture = True
                 tid = getattr(self, "hold_timer", None)
                 if tid:
@@ -818,8 +816,10 @@ class Pen:
             self.p_turn_sum = 0.0
             self.p_zooming = False
             self.p_ring = []
-            self.finger_drag = False
-            self.press_ts = time.monotonic()
+            if getattr(self, "click_streak", 0) == 1 and (time.time() - getattr(self, "last_click", 0)) < 0.48:
+                self.finger_drag = True
+            else:
+                self.finger_drag = False
             self.down_time = time.time()
             self.long_fired = False
             self.sx, self.sy = 0.0, 0.0
@@ -910,18 +910,25 @@ class Pen:
 
             if self.down and not self.gesture and not getattr(self, "long_fired", False):
                 now = time.time()
-                if now - getattr(self, "last_click", 0) < 0.60:
+                if now - getattr(self, "last_click", 0) < 0.55:
+                    self.click_streak = getattr(self, "click_streak", 1) + 1
+                else:
+                    self.click_streak = 1
+                self.last_click = now
+                if self.click_streak >= 3:
+                    self.click_streak = 0
                     self.last_click = 0
                     order = ["gestures", "pointer", "trackpad"]
                     cur = self.get_mode()
                     new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "pointer"
                     self.set_mode(new_mode)
                 else:
-                    self.last_click = now
                     if self.get_mode() in ("pointer", "trackpad"):
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
+            else:
+                self.click_streak = 0
             self.touch.end()
             self.pinch_r = 220.0
             self.down = False
