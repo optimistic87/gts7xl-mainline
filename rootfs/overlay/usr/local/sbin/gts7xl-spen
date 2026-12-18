@@ -924,6 +924,8 @@ class Pen:
             self.p_prev_vec = None
             self.p_turn_sum = 0.0
             self.p_zooming = False
+            moved = self.sx + self.sy
+            was_drag = getattr(self, "active_drag", "cursor") != "cursor" or getattr(self, "p_zooming", False)
             self.p_ring = []
             self.sx = self.sy = self.ndx = self.ndy = 0.0
             if self.down and samples and not circle_fired and self.get_mode() == "gestures":
@@ -937,7 +939,9 @@ class Pen:
                         do_action(self.keys, "swipe_down" if sum_dy > 0 else "swipe_up")
                     self.gesture = True
 
-            if self.down and (not self.gesture or (self.sx + self.sy) < 22) and not getattr(self, "long_fired", False):
+            if was_drag:
+                self.last_click = 0
+            elif self.down and (not self.gesture or moved < 22) and not getattr(self, "long_fired", False):
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.45:
                     self.last_click = 0
