@@ -1,0 +1,10 @@
+#!/bin/sh
+U=$(id -u user)
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$U/bus"
+CUR=$(su - user -c "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings get org.gnome.desktop.a11y.applications screen-magnifier-enabled")
+if [ "$CUR" = "true" ]; then
+    su - user -c "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings set org.gnome.desktop.a11y.applications screen-magnifier-enabled false"
+else
+    su - user -c "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings set org.gnome.desktop.a11y.magnifier mag-factor 2.0"
+    su - user -c "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings set org.gnome.desktop.a11y.applications screen-magnifier-enabled true"
+fi
