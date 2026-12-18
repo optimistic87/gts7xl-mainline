@@ -577,19 +577,40 @@ class Pen:
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
-            if mode == "pointer" and speed >= 6.0:
+            if mode == "pointer" and speed >= 4.0:
+                ring = getattr(self, "p_ring", None)
+                if ring is None:
+                    ring = []
+                    self.p_ring = ring
+                ring.append((mx_in, my_in))
+                if len(ring) > 12:
+                    ring.pop(0)
+                if len(ring) >= 5:
+                    r_path = sum((x * x + y * y) ** 0.5 for x, y in ring)
+                    r_dx = sum(x for x, _ in ring)
+                    r_dy = sum(y for _, y in ring)
+                    r_net = (r_dx * r_dx + r_dy * r_dy) ** 0.5
+                    r_turn = 0.0
+                    rp = None
+                    for x, y in ring:
+                        if (x * x + y * y) < 4.0:
+                            continue
+                        if rp is not None:
+                            r_turn += math.atan2(rp[0] * y - rp[1] * x, rp[0] * x + rp[1] * y)
+                        rp = (x, y)
+                    if r_path >= 95 and abs(r_turn) >= 1.6 and r_net < r_path * 0.68:
+                        self.p_zooming = True
+                        self.tx = self.ty = 0.0
                 prev_p = getattr(self, "p_prev_vec", None)
                 if prev_p is not None:
                     ppx, ppy = prev_p
                     ang_p = math.atan2(ppx * py - ppy * px, ppx * px + ppy * py)
-                    if abs(ang_p) < 1.6:
-                        ptsum = getattr(self, "p_turn_sum", 0.0) * 0.88 + ang_p
-                        path_p = self.sx + self.sy
-                        net_p = (self.ndx * self.ndx + self.ndy * self.ndy) ** 0.5
-                        if abs(ptsum) >= 2.5 and path_p >= 140 and net_p < path_p * 0.55:
-                            self.p_zooming = True
-                            self.tx = self.ty = 0.0
-                        if abs(ptsum) >= 3.3 and getattr(self, "p_zooming", False):
+                    if abs(ang_p) < 1.8:
+                        ptsum = getattr(self, "p_turn_sum", 0.0)
+                        if ptsum * ang_p < 0 and abs(ang_p) > 0.25:
+                            ptsum = 0.0
+                        ptsum += ang_p
+                        if abs(ptsum) >= 2.6 and getattr(self, "p_zooming", False):
                             arg = "in" if ptsum > 0 else "out"
                             subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", arg])
                             ptsum = 0.0
@@ -722,6 +743,7 @@ class Pen:
             self.p_prev_vec = None
             self.p_turn_sum = 0.0
             self.p_zooming = False
+            self.p_ring = []
             self.sx = self.sy = self.ndx = self.ndy = 0.0
             if self.down and samples and not circle_fired and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
