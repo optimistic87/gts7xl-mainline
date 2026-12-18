@@ -575,6 +575,19 @@ class Pen:
         path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
         if path_len > 90:
             self.gesture = True
+        if (dx * dx + dy * dy) >= 25:
+            prev = getattr(self, "g_prev_vec", None)
+            if prev is not None:
+                px, py = prev
+                ang_step = math.atan2(px * dy - py * dx, px * dx + py * dy)
+                if abs(ang_step) < 1.8:
+                    tsum = getattr(self, "g_turn_sum", 0.0) + ang_step
+                    if abs(tsum) >= 2.35 and path_len >= 130:
+                        do_action(self.keys, "circle_cw" if tsum > 0 else "circle_ccw")
+                        self.g_circle_fired = True
+                        tsum = 0.0
+                    self.g_turn_sum = tsum
+            self.g_prev_vec = (dx, dy)
 
     def event(self, data):
         if not data:
@@ -654,28 +667,16 @@ class Pen:
                 GLib.source_remove(tid)
                 self.hold_timer = None
             samples = getattr(self, "g_samples", [])
+            circle_fired = getattr(self, "g_circle_fired", False)
             self.g_samples = []
-            if self.down and samples and self.get_mode() == "gestures":
+            self.g_prev_vec = None
+            self.g_turn_sum = 0.0
+            self.g_circle_fired = False
+            if self.down and samples and not circle_fired and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
-                net_disp = (sum_dx * sum_dx + sum_dy * sum_dy) ** 0.5
-                turn_sum = 0.0
-                prev = None
-                for x, y in samples:
-                    if (x * x + y * y) < 25:
-                        continue
-                    if prev is not None:
-                        px, py = prev
-                        turn_sum += math.atan2(px * y - py * x, px * x + py * y)
-                    prev = (x, y)
-                if path_len >= 180 and abs(turn_sum) >= 2.2 and (net_disp / path_len) < 0.65:
-                    steps = max(1, min(5, int(abs(turn_sum) / 3.2)))
-                    act_name = "circle_cw" if turn_sum > 0 else "circle_ccw"
-                    for _ in range(steps):
-                        do_action(self.keys, act_name)
-                    self.gesture = True
-                elif path_len >= 100:
+                if path_len >= 100:
                     if abs(sum_dx) > abs(sum_dy):
                         do_action(self.keys, "swipe_right" if sum_dx > 0 else "swipe_left")
                     else:
