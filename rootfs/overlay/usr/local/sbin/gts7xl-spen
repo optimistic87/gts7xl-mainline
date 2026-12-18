@@ -281,13 +281,6 @@ class Pen:
                                      "org.freedesktop.DBus.ObjectManager")
         self.bus.add_signal_receiver(self.props_changed, "PropertiesChanged", PROPS,
                                      path_keyword="path")
-        try:
-            for dev, ifaces in self.objects().items():
-                props = ifaces.get(DEVICE)
-                if props and self.is_pen(props) and props.get("Connected"):
-                    dbus.Interface(self.bus.get_object(BLUEZ, dev), DEVICE).Disconnect()
-        except Exception:
-            pass
         GLib.timeout_add_seconds(5, self.tick)
         GLib.idle_add(lambda: self.tick() and False)
         threading.Thread(target=self._watch_dock, daemon=True).start()
