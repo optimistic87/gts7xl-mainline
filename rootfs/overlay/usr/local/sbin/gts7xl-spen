@@ -720,7 +720,8 @@ class Pen:
             self.sy = getattr(self, "sy", 0.0) + abs(my_in)
             self.ndx = getattr(self, "ndx", 0.0) + mx_in
             self.ndy = getattr(self, "ndy", 0.0) + my_in
-            if getattr(self, "tap_hold", False) and not self.gesture and (self.sx + self.sy) > 8:
+            sens = max(0.3, (scale_x + scale_y) * 0.5)
+            if getattr(self, "tap_hold", False) and not self.gesture and (self.sx + self.sy) > (8.0 * sens):
                 self.active_drag = "select"
                 self.last_click = 0
                 self.gesture = True
@@ -729,7 +730,7 @@ class Pen:
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
-            elif (self.sx + self.sy) > 45:
+            elif (self.sx + self.sy) > (45.0 * sens):
                 if not self.gesture:
                     if (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.28:
                         self.active_drag = "finger"
