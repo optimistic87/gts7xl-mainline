@@ -569,23 +569,31 @@ class Pen:
             my_in = py * base_gain * scale_y
             self.sx = getattr(self, "sx", 0.0) + abs(mx_in)
             self.sy = getattr(self, "sy", 0.0) + abs(my_in)
+            self.ndx = getattr(self, "ndx", 0.0) + mx_in
+            self.ndy = getattr(self, "ndy", 0.0) + my_in
             if (self.sx + self.sy) > 65:
                 self.gesture = True
-                tid = getattr(self, "hold_timer", None)
+                self.sx = self.sy = self.ndx = self.ndy = 0.0
+            self.p_prev_vec = None
+            self.p_turn_sum = 0.0
+            self.p_zooming = False
+            tid = getattr(self, "hold_timer", None)
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
-            if mode == "pointer" and speed >= 5.0:
+            if mode == "pointer" and speed >= 6.0:
                 prev_p = getattr(self, "p_prev_vec", None)
                 if prev_p is not None:
                     ppx, ppy = prev_p
                     ang_p = math.atan2(ppx * py - ppy * px, ppx * px + ppy * py)
-                    if abs(ang_p) < 1.8:
-                        ptsum = getattr(self, "p_turn_sum", 0.0) + ang_p
-                        if abs(ptsum) >= 1.1 and (self.sx + self.sy) >= 90:
+                    if abs(ang_p) < 1.6:
+                        ptsum = getattr(self, "p_turn_sum", 0.0) * 0.88 + ang_p
+                        path_p = self.sx + self.sy
+                        net_p = (self.ndx * self.ndx + self.ndy * self.ndy) ** 0.5
+                        if abs(ptsum) >= 2.5 and path_p >= 140 and net_p < path_p * 0.55:
                             self.p_zooming = True
                             self.tx = self.ty = 0.0
-                        if abs(ptsum) >= 3.2 and (self.sx + self.sy) >= 180:
+                        if abs(ptsum) >= 3.3 and getattr(self, "p_zooming", False):
                             arg = "in" if ptsum > 0 else "out"
                             subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", arg])
                             ptsum = 0.0
