@@ -96,16 +96,16 @@ class TouchPinch:
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
 
     def _get_center(self):
-        cx, cy = 1400, 876
+        cx = int(getattr(self, "cur_x", 1400))
+        cy = int(getattr(self, "cur_y", 876))
         try:
             with open("/tmp/spen-pointer") as f:
                 parts = f.read().strip().split()
                 if len(parts) == 2:
-                    cx = max(260, min(2540, int(parts[0])))
-                    cy = max(120, min(1630, int(parts[1])))
+                    cx, cy = int(parts[0]), int(parts[1])
         except Exception:
             pass
-        return cx, cy
+        return max(260, min(2540, cx)), max(120, min(1630, cy))
 
     def begin(self, radius=220):
         self.active = True
@@ -301,8 +301,16 @@ class Pen:
                 time.sleep(2.0)
                 continue
             try:
+                abs_x = pen_dev.absinfo(0)
+                abs_y = pen_dev.absinfo(1)
+                max_x = abs_x.max if abs_x and abs_x.max > 0 else 2800
+                max_y = abs_y.max if abs_y and abs_y.max > 0 else 1752
                 for ev in pen_dev.read_loop():
-                    if ev.type == 5 and ev.code == 15 and ev.value == 1:
+                    if ev.type == 3 and ev.code == 0:
+                        self.touch.cur_x = int(ev.value * 2799 / max_x)
+                    elif ev.type == 3 and ev.code == 1:
+                        self.touch.cur_y = int(ev.value * 1751 / max_y)
+                    elif ev.type == 5 and ev.code == 15 and ev.value == 1:
                         GLib.idle_add(self.claim_attached_pen)
             except Exception:
                 time.sleep(1.0)
@@ -596,6 +604,8 @@ class Pen:
         self.rx, self.ry = rx - mx, ry - my
         if mx != 0 or my != 0:
             self.keys.move(mx, my)
+            self.touch.cur_x = max(0, min(2799, getattr(self.touch, "cur_x", 1400) + mx))
+            self.touch.cur_y = max(0, min(1751, getattr(self.touch, "cur_y", 876) + my))
         return True
 
     def get_cal(self, mode):
