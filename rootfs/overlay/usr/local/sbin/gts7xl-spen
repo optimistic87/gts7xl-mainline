@@ -721,6 +721,14 @@ class Pen:
             self.ndx = getattr(self, "ndx", 0.0) + mx_in
             self.ndy = getattr(self, "ndy", 0.0) + my_in
             if (self.sx + self.sy) > 45:
+                if not self.gesture:
+                    if getattr(self, "tap_hold", False):
+                        self.active_drag = "select"
+                        self.last_click = 0
+                    elif (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.28:
+                        self.active_drag = "finger"
+                    else:
+                        self.active_drag = "cursor"
                 self.gesture = True
                 tid = getattr(self, "hold_timer", None)
                 if tid:
@@ -831,13 +839,9 @@ class Pen:
             self.p_turn_sum = 0.0
             self.p_zooming = False
             self.p_ring = []
-            sub = getattr(self, "submode", "cursor")
-            if sub == "finger" or (sub == "cursor" and getattr(self, "click_streak", 0) == 1 and (time.time() - getattr(self, "last_click", 0)) < 0.48):
-                self.active_drag = "finger"
-            elif sub == "select":
-                self.active_drag = "select"
-            else:
-                self.active_drag = "cursor"
+            self.press_ts = time.monotonic()
+            self.tap_hold = (time.time() - getattr(self, "last_click", 0)) < 0.42
+            self.active_drag = "cursor"
             self.down_time = time.time()
             self.long_fired = False
             self.sx, self.sy = 0.0, 0.0
@@ -928,41 +932,18 @@ class Pen:
 
             if self.down and not self.gesture and not getattr(self, "long_fired", False):
                 now = time.time()
-                if now - getattr(self, "last_click", 0) < 0.55:
-                    self.click_streak = getattr(self, "click_streak", 1) + 1
-                else:
-                    self.click_streak = 1
-                self.last_click = now
-                if self.click_streak >= 3:
-                    self.click_streak = 0
+                if now - getattr(self, "last_click", 0) < 0.45:
                     self.last_click = 0
-                    self.submode = "cursor"
                     order = ["gestures", "pointer", "trackpad"]
                     cur = self.get_mode()
                     new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "pointer"
                     self.set_mode(new_mode)
-                elif self.click_streak == 2 and self.get_mode() in ("pointer", "trackpad"):
-                    subs = ["cursor", "finger", "select"]
-                    cur_sub = getattr(self, "submode", "cursor")
-                    nxt_sub = subs[(subs.index(cur_sub) + 1) % len(subs)] if cur_sub in subs else "finger"
-                    self.submode = nxt_sub
-                    labels = {
-                        "cursor": ("S Pen: Обычный курсор", "Движение перемещает указатель"),
-                        "finger": ("S Pen: Режим пальца", "Движение прокручивает страницы по сенсору"),
-                        "select": ("S Pen: Режим выделения", "Движение зажимает ЛКМ для выделения текста и объектов"),
-                    }
-                    t_msg, b_msg = labels[nxt_sub]
-                    subprocess.Popen([
-                        "su", "-", "user", "-c",
-                        f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 1600 -i input-tablet \"{t_msg}\" \"{b_msg}\""
-                    ])
                 else:
+                    self.last_click = now
                     if self.get_mode() in ("pointer", "trackpad"):
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
-            else:
-                self.click_streak = 0
             self.touch.end()
             self.pinch_r = 220.0
             self.down = False
