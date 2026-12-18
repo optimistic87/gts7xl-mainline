@@ -735,10 +735,6 @@ class Pen:
                         self.active_drag = "finger"
                     else:
                         self.active_drag = "cursor"
-                    elif (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.28:
-                        self.active_drag = "finger"
-                    else:
-                        self.active_drag = "cursor"
                 self.gesture = True
                 tid = getattr(self, "hold_timer", None)
                 if tid:
