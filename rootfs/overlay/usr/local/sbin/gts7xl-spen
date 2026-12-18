@@ -567,10 +567,6 @@ class Pen:
             base_gain = base + 0.42 * (norm ** 1.15)
             mx_in = px * base_gain * scale_x
             my_in = py * base_gain * scale_y
-            self.tx = getattr(self, "tx", 0.0) + mx_in
-            self.ty = getattr(self, "ty", 0.0) + my_in
-            if not getattr(self, "pump_id", None):
-                self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             self.sx = getattr(self, "sx", 0.0) + abs(mx_in)
             self.sy = getattr(self, "sy", 0.0) + abs(my_in)
             if (self.sx + self.sy) > 65:
@@ -586,12 +582,20 @@ class Pen:
                     ang_p = math.atan2(ppx * py - ppy * px, ppx * px + ppy * py)
                     if abs(ang_p) < 1.8:
                         ptsum = getattr(self, "p_turn_sum", 0.0) + ang_p
+                        if abs(ptsum) >= 1.1 and (self.sx + self.sy) >= 90:
+                            self.p_zooming = True
+                            self.tx = self.ty = 0.0
                         if abs(ptsum) >= 3.2 and (self.sx + self.sy) >= 180:
                             arg = "in" if ptsum > 0 else "out"
                             subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", arg])
                             ptsum = 0.0
                         self.p_turn_sum = ptsum
                 self.p_prev_vec = (px, py)
+            if not getattr(self, "p_zooming", False):
+                self.tx = getattr(self, "tx", 0.0) + mx_in
+                self.ty = getattr(self, "ty", 0.0) + my_in
+                if not getattr(self, "pump_id", None):
+                    self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             return
 
         samples = getattr(self, "g_samples", None)
@@ -713,6 +717,7 @@ class Pen:
             self.g_circle_fired = False
             self.p_prev_vec = None
             self.p_turn_sum = 0.0
+            self.p_zooming = False
             if self.down and samples and not circle_fired and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
