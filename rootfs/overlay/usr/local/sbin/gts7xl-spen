@@ -847,7 +847,7 @@ class Pen:
             self.p_zooming = False
             self.p_ring = []
             self.press_ts = time.monotonic()
-            self.tap_hold = (time.time() - getattr(self, "last_click", 0)) < 0.42
+            self.tap_hold = (time.time() - getattr(self, "last_click", 0)) < 0.65
             self.active_drag = "cursor"
             self.down_time = time.time()
             self.long_fired = False
@@ -937,7 +937,7 @@ class Pen:
                         do_action(self.keys, "swipe_down" if sum_dy > 0 else "swipe_up")
                     self.gesture = True
 
-            if self.down and not self.gesture and not getattr(self, "long_fired", False):
+            if self.down and (not self.gesture or (self.sx + self.sy) < 22) and not getattr(self, "long_fired", False):
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.45:
                     self.last_click = 0
