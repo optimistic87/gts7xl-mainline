@@ -1,7 +1,7 @@
 #!/bin/sh
 U=$(id -u user)
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$U/bus"
-run_gs() { su - user -c "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings $*"; }
+run_gs() { su - user -c "LC_ALL=C DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS gsettings $*"; }
 
 MODE="${1:-toggle}"
 ENABLED=$(run_gs get org.gnome.desktop.a11y.applications screen-magnifier-enabled)
@@ -12,13 +12,13 @@ if [ "$MODE" = "in" ]; then
         run_gs set org.gnome.desktop.a11y.magnifier mag-factor 1.5
         run_gs set org.gnome.desktop.a11y.applications screen-magnifier-enabled true
     else
-        NEXT=$(awk -v c="$CUR" 'BEGIN { v = c + 0.5; if (v > 5.0) v = 5.0; printf "%.2f", v }')
+        NEXT=$(LC_ALL=C awk -v c="$CUR" 'BEGIN { v = c + 0.5; if (v > 5.0) v = 5.0; printf "%.2f", v }')
         run_gs set org.gnome.desktop.a11y.magnifier mag-factor "$NEXT"
     fi
 elif [ "$MODE" = "out" ]; then
     if [ "$ENABLED" = "true" ]; then
-        NEXT=$(awk -v c="$CUR" 'BEGIN { printf "%.2f", c - 0.5 }')
-        OFF=$(awk -v n="$NEXT" 'BEGIN { print (n <= 1.25) ? 1 : 0 }')
+        NEXT=$(LC_ALL=C awk -v c="$CUR" 'BEGIN { printf "%.2f", c - 0.5 }')
+        OFF=$(LC_ALL=C awk -v n="$NEXT" 'BEGIN { print (n <= 1.25) ? 1 : 0 }')
         if [ "$OFF" = "1" ]; then
             run_gs set org.gnome.desktop.a11y.applications screen-magnifier-enabled false
             run_gs set org.gnome.desktop.a11y.magnifier mag-factor 1.5
@@ -26,6 +26,9 @@ elif [ "$MODE" = "out" ]; then
             run_gs set org.gnome.desktop.a11y.magnifier mag-factor "$NEXT"
         fi
     fi
+elif [ "$MODE" = "off" ]; then
+    run_gs set org.gnome.desktop.a11y.applications screen-magnifier-enabled false
+    run_gs set org.gnome.desktop.a11y.magnifier mag-factor 1.5
 else
     if [ "$ENABLED" = "true" ]; then
         run_gs set org.gnome.desktop.a11y.applications screen-magnifier-enabled false

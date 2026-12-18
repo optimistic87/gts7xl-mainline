@@ -767,6 +767,8 @@ class Pen:
                 else:
                     self.last_click = now
                     if self.get_mode() in ("pointer", "trackpad"):
+                        if self.get_mode() == "pointer":
+                            subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", "off"])
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
