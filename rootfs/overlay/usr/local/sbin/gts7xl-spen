@@ -659,7 +659,7 @@ class Pen:
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
-            if mode == "pointer" and speed >= 2.5:
+            if mode in ("pointer", "trackpad") and speed >= 2.5:
                 ring = getattr(self, "p_ring", None)
                 if ring is None:
                     ring = []
