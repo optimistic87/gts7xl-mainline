@@ -756,14 +756,10 @@ class Pen:
                         self.pinch_r = r
                         self.touch.update(r)
             if not getattr(self, "p_zooming", False):
-                if getattr(self, "gesture", False):
-                    self.tx = self.ty = 0.0
-                    self.touch.drag_move(mx_in, my_in)
-                else:
-                    self.tx = getattr(self, "tx", 0.0) + mx_in
-                    self.ty = getattr(self, "ty", 0.0) + my_in
-                    if not getattr(self, "pump_id", None):
-                        self.pump_id = GLib.timeout_add(8, self._pump_pointer)
+                self.tx = getattr(self, "tx", 0.0) + mx_in
+                self.ty = getattr(self, "ty", 0.0) + my_in
+                if not getattr(self, "pump_id", None):
+                    self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             return
 
         samples = getattr(self, "g_samples", None)
