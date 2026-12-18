@@ -573,11 +573,7 @@ class Pen:
             self.ndy = getattr(self, "ndy", 0.0) + my_in
             if (self.sx + self.sy) > 65:
                 self.gesture = True
-                self.sx = self.sy = self.ndx = self.ndy = 0.0
-            self.p_prev_vec = None
-            self.p_turn_sum = 0.0
-            self.p_zooming = False
-            tid = getattr(self, "hold_timer", None)
+                tid = getattr(self, "hold_timer", None)
                 if tid:
                     GLib.source_remove(tid)
                     self.hold_timer = None
@@ -726,6 +722,7 @@ class Pen:
             self.p_prev_vec = None
             self.p_turn_sum = 0.0
             self.p_zooming = False
+            self.sx = self.sy = self.ndx = self.ndy = 0.0
             if self.down and samples and not circle_fired and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
