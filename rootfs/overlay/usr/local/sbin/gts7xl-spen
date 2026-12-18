@@ -38,7 +38,7 @@ COMBOS = {
 DEFAULT_ACTIONS = {
     "click": "playpause", "swipe_right": "next", "swipe_left": "previous",
     "swipe_up": "volumeup", "swipe_down": "volumedown",
-    "circle_cw": "zoom_in", "circle_ccw": "zoom_out",
+    "circle_cw": "magnifier_in", "circle_ccw": "magnifier_out",
 }
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 REL_X, REL_Y, BTN_LEFT, BTN_RIGHT = 0, 1, 0x110, 0x111
@@ -111,8 +111,9 @@ def do_action(keys, action):
     except OSError:
         pass
     act = actions.get(action)
-    if act == "magnifier":
-        subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle"])
+    if act in ("magnifier", "magnifier_in", "magnifier_out"):
+        arg = "in" if act == "magnifier_in" else ("out" if act == "magnifier_out" else "toggle")
+        subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", arg])
         return
     if act in COMBOS:
         keys.combo(COMBOS[act])
