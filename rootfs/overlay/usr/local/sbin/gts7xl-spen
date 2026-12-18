@@ -708,7 +708,9 @@ class Pen:
             self.sy = getattr(self, "sy", 0.0) + abs(my_in)
             self.ndx = getattr(self, "ndx", 0.0) + mx_in
             self.ndy = getattr(self, "ndy", 0.0) + my_in
-            if (self.sx + self.sy) > 65:
+            if (self.sx + self.sy) > 45:
+                if not self.gesture and (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.25:
+                    self.finger_drag = True
                 self.gesture = True
                 tid = getattr(self, "hold_timer", None)
                 if tid:
@@ -756,10 +758,14 @@ class Pen:
                         self.pinch_r = r
                         self.touch.update(r)
             if not getattr(self, "p_zooming", False):
-                self.tx = getattr(self, "tx", 0.0) + mx_in
-                self.ty = getattr(self, "ty", 0.0) + my_in
-                if not getattr(self, "pump_id", None):
-                    self.pump_id = GLib.timeout_add(8, self._pump_pointer)
+                if getattr(self, "finger_drag", False):
+                    self.tx = self.ty = 0.0
+                    self.touch.drag_move(mx_in, my_in)
+                else:
+                    self.tx = getattr(self, "tx", 0.0) + mx_in
+                    self.ty = getattr(self, "ty", 0.0) + my_in
+                    if not getattr(self, "pump_id", None):
+                        self.pump_id = GLib.timeout_add(8, self._pump_pointer)
             return
 
         samples = getattr(self, "g_samples", None)
@@ -807,6 +813,13 @@ class Pen:
             self.gesture_sample(data, 0)
         elif kind == 3:
             self.down = True
+            self.sx = self.sy = self.ndx = self.ndy = 0.0
+            self.p_prev_vec = None
+            self.p_turn_sum = 0.0
+            self.p_zooming = False
+            self.p_ring = []
+            self.finger_drag = False
+            self.press_ts = time.monotonic()
             self.down_time = time.time()
             self.long_fired = False
             self.sx, self.sy = 0.0, 0.0
@@ -820,7 +833,7 @@ class Pen:
                     self.last_click = 0
                     self.keys.tap(BTN_RIGHT)
                 return False
-            self.hold_timer = GLib.timeout_add(550, _on_hold)
+            self.hold_timer = GLib.timeout_add(620, _on_hold)
         elif kind == 0:
             cal_path = "/var/lib/gts7xl-spen/calibrating"
             if os.path.exists(cal_path):
