@@ -925,7 +925,7 @@ class Pen:
             self.p_turn_sum = 0.0
             self.p_zooming = False
             moved = self.sx + self.sy
-            was_drag = getattr(self, "active_drag", "cursor") != "cursor" or getattr(self, "p_zooming", False)
+            was_drag = getattr(self, "active_drag", "cursor") != "cursor"
             self.p_ring = []
             self.sx = self.sy = self.ndx = self.ndy = 0.0
             if self.down and samples and not circle_fired and self.get_mode() == "gestures":
@@ -956,6 +956,8 @@ class Pen:
                     else:
                         do_action(self.keys, "click")
             self.touch.end()
+            self.keys.release_left()
+            self.active_drag = "cursor"
             self.pinch_r = 220.0
             self.down = False
             self.gesture = False
