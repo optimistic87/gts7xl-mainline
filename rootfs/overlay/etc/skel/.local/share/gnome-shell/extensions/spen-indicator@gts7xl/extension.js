@@ -44,6 +44,20 @@ class SPenIndicator extends PanelMenu.Button {
             this._refresh();
             return GLib.SOURCE_CONTINUE;
         });
+        this._lastPtr = '';
+        this._ptrTimer = GLib.timeout_add(GLib.PRIORITY_LOW, 120, () => {
+            try {
+                const [px, py] = global.get_pointer();
+                const mon = global.display.get_primary_monitor();
+                const sc = global.display.get_monitor_scale(mon) || 1.0;
+                const s = `${Math.round(px * sc)} ${Math.round(py * sc)}`;
+                if (s !== this._lastPtr) {
+                    this._lastPtr = s;
+                    GLib.file_set_contents('/tmp/spen-pointer', s);
+                }
+            } catch (e) {}
+            return GLib.SOURCE_CONTINUE;
+        });
         this._refresh();
     }
 
@@ -61,6 +75,10 @@ class SPenIndicator extends PanelMenu.Button {
         if (this._timer) {
             GLib.source_remove(this._timer);
             this._timer = null;
+        }
+        if (this._ptrTimer) {
+            GLib.source_remove(this._ptrTimer);
+            this._ptrTimer = null;
         }
         super.destroy();
     }

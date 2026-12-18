@@ -95,9 +95,22 @@ class TouchPinch:
     def _ev(self, t, c, v):
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
 
+    def _get_center(self):
+        cx, cy = 1400, 876
+        try:
+            with open("/tmp/spen-pointer") as f:
+                parts = f.read().strip().split()
+                if len(parts) == 2:
+                    cx = max(260, min(2540, int(parts[0])))
+                    cy = max(120, min(1630, int(parts[1])))
+        except Exception:
+            pass
+        return cx, cy
+
     def begin(self, radius=220):
         self.active = True
-        cx, cy = 1400, 876
+        self.cx, self.cy = self._get_center()
+        cx, cy = self.cx, self.cy
         r = max(40, min(750, int(radius)))
         self._ev(3, 0x2f, 0)
         self._ev(3, 0x39, self.tid)
@@ -117,7 +130,7 @@ class TouchPinch:
         if not self.active:
             self.begin(radius)
             return
-        cx, cy = 1400, 876
+        cx, cy = getattr(self, "cx", 1400), getattr(self, "cy", 876)
         r = max(40, min(750, int(radius)))
         self._ev(3, 0x2f, 0)
         self._ev(3, 0x35, cx - r)
