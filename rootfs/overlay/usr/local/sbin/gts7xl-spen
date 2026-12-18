@@ -111,6 +111,19 @@ def do_action(keys, action):
     except OSError:
         pass
     act = actions.get(action)
+    if act == "magnifier":
+        subprocess.Popen([
+            "su", "-", "user", "-c",
+            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus sh -c '"
+            "CUR=$(gsettings get org.gnome.desktop.a11y.applications screen-magnifier-enabled); "
+            "if [ "$CUR" = "true" ]; then "
+            "gsettings set org.gnome.desktop.a11y.applications screen-magnifier-enabled false; "
+            "else "
+            "gsettings set org.gnome.desktop.a11y.magnifier mag-factor 2.0; "
+            "gsettings set org.gnome.desktop.a11y.applications screen-magnifier-enabled true; "
+            "fi'"
+        ])
+        return
     if act in COMBOS:
         keys.combo(COMBOS[act])
         return
