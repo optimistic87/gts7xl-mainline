@@ -21,6 +21,8 @@ CHOICES = [
     ("mute", "Mute"), ("pagedown", "Next slide or page"), ("pageup", "Previous slide or page"),
     ("up", "Arrow up"), ("down", "Arrow down"), ("left", "Arrow left"), ("right", "Arrow right"),
     ("enter", "Enter"), ("escape", "Escape"), ("space", "Space"), ("screenshot", "Screenshot"),
+    ("zoom_in", "Zoom in (Ctrl + +)"), ("zoom_out", "Zoom out (Ctrl + -)"),
+    ("zoom_reset", "Zoom reset (Ctrl + 0)"), ("magnifier", "Screen magnifier (Alt + Super + 8)"),
 ]
 
 

@@ -29,6 +29,12 @@ KEYS = {
     "up": 103, "down": 108, "left": 105, "right": 106,
     "enter": 28, "escape": 1, "space": 57, "screenshot": 99,
 }
+COMBOS = {
+    "zoom_in": (29, 13),
+    "zoom_out": (29, 12),
+    "zoom_reset": (29, 11),
+    "magnifier": (56, 125, 9),
+}
 DEFAULT_ACTIONS = {
     "click": "playpause", "swipe_right": "next", "swipe_left": "previous",
     "swipe_up": "volumeup", "swipe_down": "volumedown",
@@ -64,7 +70,7 @@ class Keys:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
         fcntl.ioctl(self.fd, 0x40045564, EV_KEY)
-        for key in list(KEYS.values()) + [BTN_LEFT, BTN_RIGHT]:
+        for key in list(KEYS.values()) + [BTN_LEFT, BTN_RIGHT, 29, 13, 12, 11, 56, 125, 9]:
             fcntl.ioctl(self.fd, 0x40045565, key)
         fcntl.ioctl(self.fd, 0x40045564, EV_REL)
         fcntl.ioctl(self.fd, 0x40045566, REL_X)
@@ -76,6 +82,14 @@ class Keys:
     def tap(self, key):
         for value in (1, 0):
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, key, value))
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+
+    def combo(self, seq):
+        for k in seq:
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, k, 1))
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+        for k in reversed(seq):
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, k, 0))
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
 
     def move(self, dx, dy):
@@ -95,7 +109,11 @@ def do_action(keys, action):
                 actions[name] = value
     except OSError:
         pass
-    key = KEYS.get(actions.get(action))
+    act = actions.get(action)
+    if act in COMBOS:
+        keys.combo(COMBOS[act])
+        return
+    key = KEYS.get(act)
     if key:
         keys.tap(key)
 
