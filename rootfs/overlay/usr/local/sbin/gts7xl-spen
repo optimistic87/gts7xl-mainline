@@ -38,6 +38,7 @@ COMBOS = {
 DEFAULT_ACTIONS = {
     "click": "playpause", "swipe_right": "next", "swipe_left": "previous",
     "swipe_up": "volumeup", "swipe_down": "volumedown",
+    "circle_cw": "zoom_in", "circle_ccw": "zoom_out",
 }
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 REL_X, REL_Y, BTN_LEFT, BTN_RIGHT = 0, 1, 0x110, 0x111
@@ -566,13 +567,14 @@ class Pen:
                     self.hold_timer = None
             return
 
-        if abs(dx) <= MOTION_THRESHOLD and abs(dy) <= MOTION_THRESHOLD:
-            return
-        if abs(dx) > abs(dy):
-            do_action(self.keys, "swipe_right" if dx > 0 else "swipe_left")
-        else:
-            do_action(self.keys, "swipe_down" if dy > 0 else "swipe_up")
-        self.gesture = True
+        samples = getattr(self, "g_samples", None)
+        if samples is None:
+            samples = []
+            self.g_samples = samples
+        samples.append((dx, dy))
+        path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
+        if path_len > 90:
+            self.gesture = True
 
     def event(self, data):
         if not data:
@@ -651,6 +653,35 @@ class Pen:
             if tid:
                 GLib.source_remove(tid)
                 self.hold_timer = None
+            samples = getattr(self, "g_samples", [])
+            self.g_samples = []
+            if self.down and samples and self.get_mode() == "gestures":
+                path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
+                sum_dx = sum(x for x, _ in samples)
+                sum_dy = sum(y for _, y in samples)
+                net_disp = (sum_dx * sum_dx + sum_dy * sum_dy) ** 0.5
+                turn_sum = 0.0
+                prev = None
+                for x, y in samples:
+                    if (x * x + y * y) < 25:
+                        continue
+                    if prev is not None:
+                        px, py = prev
+                        turn_sum += math.atan2(px * y - py * x, px * x + py * y)
+                    prev = (x, y)
+                if path_len >= 180 and abs(turn_sum) >= 2.2 and (net_disp / path_len) < 0.65:
+                    steps = max(1, min(5, int(abs(turn_sum) / 3.2)))
+                    act_name = "circle_cw" if turn_sum > 0 else "circle_ccw"
+                    for _ in range(steps):
+                        do_action(self.keys, act_name)
+                    self.gesture = True
+                elif path_len >= 100:
+                    if abs(sum_dx) > abs(sum_dy):
+                        do_action(self.keys, "swipe_right" if sum_dx > 0 else "swipe_left")
+                    else:
+                        do_action(self.keys, "swipe_down" if sum_dy > 0 else "swipe_up")
+                    self.gesture = True
+
             if self.down and not self.gesture and not getattr(self, "long_fired", False):
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.60:

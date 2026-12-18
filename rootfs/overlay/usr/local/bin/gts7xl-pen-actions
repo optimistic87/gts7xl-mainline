@@ -14,6 +14,8 @@ ROWS = [
     ("swipe_left", "Swipe left", "previous"),
     ("swipe_up", "Swipe up", "volumeup"),
     ("swipe_down", "Swipe down", "volumedown"),
+    ("circle_cw", "Circle clockwise", "zoom_in"),
+    ("circle_ccw", "Circle counter-clockwise", "zoom_out"),
 ]
 CHOICES = [
     ("none", "Nothing"), ("playpause", "Play or pause"), ("next", "Next track"),
