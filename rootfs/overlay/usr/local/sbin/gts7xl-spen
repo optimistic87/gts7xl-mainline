@@ -304,6 +304,12 @@ class Pen:
 
     def tick(self):
         try:
+            objs = self.objects()
+            for dev in list(self.pens.keys()):
+                props = objs.get(dev, {}).get(DEVICE)
+                if not props or not props.get("Connected"):
+                    self._drop_dev(dev)
+                    self.refresh_status()
             self.step()
             active_count = sum(1 for i in self.pens.values() if i.get("char"))
             if active_count == 0:
