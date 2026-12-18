@@ -1,0 +1,6 @@
+{
+  "uuid": "spen-ptr@gts7xl",
+  "name": "S Pen Pointer Coordinates",
+  "description": "Exports exact stage pointer coordinates for S Pen pinch zoom",
+  "shell-version": ["50", "51", "52"]
+}
