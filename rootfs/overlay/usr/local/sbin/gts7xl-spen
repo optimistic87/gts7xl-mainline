@@ -816,7 +816,7 @@ class Pen:
             self.p_turn_sum = 0.0
             self.p_zooming = False
             self.p_ring = []
-            if getattr(self, "click_streak", 0) == 1 and (time.time() - getattr(self, "last_click", 0)) < 0.48:
+            if getattr(self, "finger_lock", False) or (getattr(self, "click_streak", 0) == 1 and (time.time() - getattr(self, "last_click", 0)) < 0.48):
                 self.finger_drag = True
             else:
                 self.finger_drag = False
@@ -918,10 +918,18 @@ class Pen:
                 if self.click_streak >= 3:
                     self.click_streak = 0
                     self.last_click = 0
+                    self.finger_lock = False
                     order = ["gestures", "pointer", "trackpad"]
                     cur = self.get_mode()
                     new_mode = order[(order.index(cur) + 1) % len(order)] if cur in order else "pointer"
                     self.set_mode(new_mode)
+                elif self.click_streak == 2 and self.get_mode() in ("pointer", "trackpad"):
+                    self.finger_lock = not getattr(self, "finger_lock", False)
+                    st = "ВКЛ (движение = прокрутка пальцем)" if self.finger_lock else "ВЫКЛ (движение = курсор)"
+                    subprocess.Popen([
+                        "su", "-", "user", "-c",
+                        f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 1500 -i input-tablet \"S Pen: Режим пальца\" \"{st}\""
+                    ])
                 else:
                     if self.get_mode() in ("pointer", "trackpad"):
                         self.keys.tap(BTN_LEFT)
