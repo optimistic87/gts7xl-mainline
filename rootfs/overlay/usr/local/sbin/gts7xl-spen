@@ -1036,7 +1036,7 @@ class Pen:
                 drag_kind = getattr(self, "active_drag", "cursor")
                 if drag_kind == "finger":
                     self.tx = self.ty = 0.0
-                    self.keys.emit_2d_scroll(my_in * 1.8, mx_in * 1.8)
+                    self.keys.emit_2d_scroll(my_in * 1.8, -mx_in * 1.8)
                 else:
                     if drag_kind == "select" and getattr(self, "gesture", False):
                         self.keys.press_left()
