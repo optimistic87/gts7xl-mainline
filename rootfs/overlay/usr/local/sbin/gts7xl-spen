@@ -337,6 +337,8 @@ class Keys:
         fcntl.ioctl(self.fd, 0x40045566, REL_Y)
         fcntl.ioctl(self.fd, 0x40045566, 0x08)  # REL_WHEEL
         fcntl.ioctl(self.fd, 0x40045566, 0x0b)  # REL_WHEEL_HI_RES
+        fcntl.ioctl(self.fd, 0x40045566, 0x06)  # REL_HWHEEL
+        fcntl.ioctl(self.fd, 0x40045566, 0x0c)  # REL_HWHEEL_HI_RES
         setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5350, 1, b"S Pen", 0)
         fcntl.ioctl(self.fd, 0x405c5503, setup)
         fcntl.ioctl(self.fd, 0x5501)
@@ -345,6 +347,22 @@ class Keys:
         for value in (1, 0):
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, key, value))
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+
+    def smooth_hscroll(self, direction, strength=1.0):
+        steps = [6]
+        hi = int(round(direction * 90 * strength))
+        if hi == 0:
+            hi = 60 if direction > 0 else -60
+        first = [True]
+        def _tick():
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, hi))
+            if first[0]:
+                first[0] = False
+                os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x06, int(direction)))
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+            steps[0] -= 1
+            return steps[0] > 0
+        GLib.timeout_add(14, _tick)
 
     def smooth_scroll(self, direction, strength=1.0):
         steps = [6]
@@ -400,6 +418,10 @@ def do_action(keys, action, touch=None, keep_held=False, dist=280.0):
     except OSError:
         pass
     act = actions.get(action)
+    if act in ("touch_scroll_right", "touch_scroll_left"):
+        strength = max(0.7, min(2.4, float(dist) / 220.0))
+        keys.smooth_hscroll(1 if act == "touch_scroll_right" else -1, strength=strength)
+        return
     if act in ("touch_scroll_down", "touch_scroll_up"):
         tp = getattr(keys, "tp_scroll", None)
         if tp is not None:
@@ -1035,6 +1057,19 @@ class Pen:
                 if hi != 0:
                     os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, hi))
                     os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+        if acts_now.get("swipe_right") in ("touch_scroll_right", "touch_scroll_left") or acts_now.get("swipe_left") in ("touch_scroll_right", "touch_scroll_left"):
+            sum_dx = sum(x for x, _ in samples)
+            sum_dy = sum(y for _, y in samples)
+            if not getattr(self, "g_live_hscroll", False) and not getattr(self, "g_circle_fired", False):
+                if path_len >= 34 and abs(sum_dx) > abs(sum_dy) * 1.6 and abs(getattr(self, "g_turn_sum", 0.0)) < 0.85:
+                    self.g_live_hscroll = True
+            if getattr(self, "g_live_hscroll", False):
+                mult = 1.4 + min(3.4, abs(dx) / 35.0)
+                sign = 1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else -1.0
+                hi = int(round(dx * mult * sign * 2.2))
+                if hi != 0:
+                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, hi))
+                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
             if prev is not None:
@@ -1044,6 +1079,7 @@ class Pen:
                     tsum = getattr(self, "g_turn_sum", 0.0) + ang_step
                     if abs(tsum) >= 2.3 and path_len >= 110:
                         self.g_live_scroll = False
+                        self.g_live_hscroll = False
                         g_name = "circle_cw" if tsum > 0 else "circle_ccw"
                         acts = dict(DEFAULT_ACTIONS)
                         try:
@@ -1165,6 +1201,7 @@ class Pen:
             self.sx = self.sy = self.ndx = self.ndy = 0.0
             live_scrolled = getattr(self, "g_live_scroll", False)
             self.g_live_scroll = False
+                        self.g_live_hscroll = False
             self.tp_scroll.end()
             if self.down and samples and not circle_fired and not live_scrolled and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)

@@ -30,6 +30,7 @@ CHOICES = [
     ("forward", "Browser Forward (Alt + Right)"), ("close_tab", "Close tab (Ctrl + W)"), ("magnifier", "Screen magnifier (toggle)"), ("magnifier_in", "Magnifier zoom in (+0.5x)"), ("magnifier_out", "Magnifier zoom out (-0.5x)"),
     ("pinch_out", "Touchscreen pinch out (Zoom in)"), ("pinch_in", "Touchscreen pinch in (Zoom out)"),
     ("touch_scroll_down", "Touchscreen flick: Scroll down"), ("touch_scroll_up", "Touchscreen flick: Scroll up"),
+    ("touch_scroll_right", "Touchscreen flick: Scroll right"), ("touch_scroll_left", "Touchscreen flick: Scroll left"),
 ]
 
 
