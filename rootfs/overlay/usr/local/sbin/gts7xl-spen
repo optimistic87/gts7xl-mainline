@@ -180,6 +180,21 @@ class TouchPinch:
         self._ev(3, 0x01, cy)
         self._ev(EV_SYN, 0, 0)
 
+    def flick_scroll(self, dy):
+        self.drag_begin()
+        steps = [6]
+        step_y = float(dy) / 6.0
+        def _step():
+            if self.mode != "drag":
+                return False
+            self.drag_move(0.0, step_y)
+            steps[0] -= 1
+            if steps[0] <= 0:
+                self.end()
+                return False
+            return True
+        GLib.timeout_add(10, _step)
+
     def step_pinch(self, direction, keep_held=False):
         if self.mode != "pinch":
             self.pinch_r = 280.0
@@ -267,6 +282,9 @@ def do_action(keys, action, touch=None, keep_held=False, dist=280.0):
     except OSError:
         pass
     act = actions.get(action)
+    if act in ("touch_scroll_down", "touch_scroll_up") and touch is not None:
+        touch.flick_scroll(-float(dist) if act == "touch_scroll_down" else float(dist))
+        return
     if act in ("pinch_out", "pinch_in") and touch is not None:
         touch.step_pinch(1.0 if act == "pinch_out" else -1.0, keep_held=keep_held)
         return
