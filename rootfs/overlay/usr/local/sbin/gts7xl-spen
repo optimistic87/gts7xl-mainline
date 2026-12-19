@@ -91,59 +91,80 @@ class TrackpadScroll:
         fcntl.ioctl(self.fd, 0x5501)
         self.tid = 1
         self.busy = False
+        self.active = False
+        self.y = 750.0
 
     def _ev(self, t, c, v):
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
+
+    def drag_begin(self):
+        if self.active:
+            return
+        self.active = True
+        self.y = 750.0
+        t0, t1 = self.tid, self.tid + 1
+        self.tid = (self.tid + 2) % 60000 + 1
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, t0)
+        self._ev(3, 0x35, 800)
+        self._ev(3, 0x36, 750)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x39, t1)
+        self._ev(3, 0x35, 1200)
+        self._ev(3, 0x36, 750)
+        self._ev(EV_KEY, 330, 1)
+        self._ev(EV_KEY, 333, 1)
+        self._ev(3, 0x00, 800)
+        self._ev(3, 0x01, 750)
+        self._ev(EV_SYN, 0, 0)
+
+    def drag_move(self, dy):
+        if not self.active:
+            self.drag_begin()
+        ny = self.y + float(dy)
+        if ny < 80.0 or ny > 1420.0:
+            self.end()
+            self.drag_begin()
+            ny = 750.0 + float(dy)
+        self.y = max(60.0, min(1440.0, ny))
+        iy = int(self.y)
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x35, 800)
+        self._ev(3, 0x36, iy)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x35, 1200)
+        self._ev(3, 0x36, iy)
+        self._ev(3, 0x00, 800)
+        self._ev(3, 0x01, iy)
+        self._ev(EV_SYN, 0, 0)
+
+    def end(self):
+        if not self.active:
+            return
+        self.active = False
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, -1)
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x39, -1)
+        self._ev(EV_KEY, 333, 0)
+        self._ev(EV_KEY, 330, 0)
+        self._ev(EV_SYN, 0, 0)
 
     def two_finger_scroll(self, dy):
         if self.busy:
             return
         self.busy = True
-        y = [750.0]
+        self.drag_begin()
         step_y = float(dy) / 7.0
         steps = [7]
-        t0, t1 = self.tid, self.tid + 1
-        self.tid = (self.tid + 2) % 60000 + 1
-
-        self._ev(3, 0x2f, 0)
-        self._ev(3, 0x39, t0)
-        self._ev(3, 0x35, 800)
-        self._ev(3, 0x36, int(y[0]))
-        self._ev(3, 0x2f, 1)
-        self._ev(3, 0x39, t1)
-        self._ev(3, 0x35, 1200)
-        self._ev(3, 0x36, int(y[0]))
-        self._ev(EV_KEY, 330, 1)
-        self._ev(EV_KEY, 333, 1)  # BTN_TOOL_DOUBLETAP
-        self._ev(3, 0x00, 800)
-        self._ev(3, 0x01, int(y[0]))
-        self._ev(EV_SYN, 0, 0)
-
         def _step():
-            y[0] = max(60.0, min(1440.0, y[0] + step_y))
-            iy = int(y[0])
-            self._ev(3, 0x2f, 0)
-            self._ev(3, 0x35, 800)
-            self._ev(3, 0x36, iy)
-            self._ev(3, 0x2f, 1)
-            self._ev(3, 0x35, 1200)
-            self._ev(3, 0x36, iy)
-            self._ev(3, 0x00, 800)
-            self._ev(3, 0x01, iy)
-            self._ev(EV_SYN, 0, 0)
+            self.drag_move(step_y)
             steps[0] -= 1
             if steps[0] <= 0:
-                self._ev(3, 0x2f, 0)
-                self._ev(3, 0x39, -1)
-                self._ev(3, 0x2f, 1)
-                self._ev(3, 0x39, -1)
-                self._ev(EV_KEY, 333, 0)
-                self._ev(EV_KEY, 330, 0)
-                self._ev(EV_SYN, 0, 0)
+                self.end()
                 self.busy = False
                 return False
             return True
-
         GLib.timeout_add(10, _step)
 
 class TouchPinch:
@@ -986,8 +1007,32 @@ class Pen:
             self.g_samples = samples
         samples.append((dx, dy))
         path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
-        if path_len > 22:
+        if path_len > 16:
             self.gesture = True
+        now_m = time.monotonic()
+        if now_m - getattr(self, "_acts_ts", 0.0) > 1.0:
+            acts_c = dict(DEFAULT_ACTIONS)
+            try:
+                with open(ACTIONS_FILE) as af:
+                    for l in af:
+                        k, _, v = l.strip().partition("=")
+                        acts_c[k] = v
+            except OSError:
+                pass
+            self._acts_cache = acts_c
+            self._acts_ts = now_m
+        acts_now = getattr(self, "_acts_cache", DEFAULT_ACTIONS)
+        if acts_now.get("swipe_up") in ("touch_scroll_down", "touch_scroll_up"):
+            sum_dx = sum(x for x, _ in samples)
+            sum_dy = sum(y for _, y in samples)
+            if not getattr(self, "g_live_scroll", False):
+                if path_len >= 16 and abs(sum_dy) > abs(sum_dx) * 1.15 and abs(getattr(self, "g_turn_sum", 0.0)) < 1.8:
+                    self.g_live_scroll = True
+            if getattr(self, "g_live_scroll", False):
+                mult = 1.4 + min(3.2, abs(dy) / 38.0)
+                sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
+                self.tp_scroll.drag_move(dy * mult * sign)
+                return
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
             if prev is not None:
@@ -1115,7 +1160,10 @@ class Pen:
             was_drag = getattr(self, "active_drag", "cursor") != "cursor"
             self.p_ring = []
             self.sx = self.sy = self.ndx = self.ndy = 0.0
-            if self.down and samples and not circle_fired and self.get_mode() == "gestures":
+            live_scrolled = getattr(self, "g_live_scroll", False)
+            self.g_live_scroll = False
+            self.tp_scroll.end()
+            if self.down and samples and not circle_fired and not live_scrolled and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
