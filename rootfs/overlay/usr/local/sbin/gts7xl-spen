@@ -662,25 +662,36 @@ class Pen:
         with open(STATE, "w") as f:
             f.write(addr)
 
+    def is_docked(self):
+        for dp in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/pen_docked"):
+            try:
+                with open(dp) as df:
+                    if df.read().strip() == "1":
+                        return True
+            except OSError:
+                pass
+        return False
+
     def refresh_status(self, notify_title=None, notify_body=None):
         m_names = {"gestures": "Жесты", "pointer": "Указка", "trackpad": "Трекпад"}
+        bolt = "⚡ " if self.is_docked() else ""
         active = [(dev, info) for dev, info in self.pens.items() if info.get("char")]
         if not active:
             m_label = m_names.get(self.get_mode(), "Жесты")
-            update_status(f"{m_label} · —", notify_title, notify_body)
+            update_status(f"{m_label} · {bolt}—", notify_title, notify_body)
             return
         if len(active) == 1:
             dev, info = active[0]
             m_label = m_names.get(self.get_mode(dev), "Жесты")
             bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
-            update_status(f"{m_label} · {bat}", notify_title, notify_body)
+            update_status(f"{m_label} · {bolt}{bat}", notify_title, notify_body)
             return
         parts = []
         for idx, (dev, info) in enumerate(active, 1):
             m_label = m_names.get(self.get_mode(dev), "Жесты")
             bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
             parts.append(f"{idx}: {m_label} {bat}")
-        update_status(" | ".join(parts), notify_title, notify_body)
+        update_status(f"{bolt}{' | '.join(parts)}", notify_title, notify_body)
 
     def _drop_dev(self, dev):
         info = self.pens.pop(dev, None)
@@ -692,7 +703,7 @@ class Pen:
 
     def tick(self):
         try:
-            cur_m = self.get_mode()
+            cur_m = (self.get_mode(), self.is_docked())
             if cur_m != getattr(self, "_last_ui_mode", None):
                 self._last_ui_mode = cur_m
                 self.refresh_status()
