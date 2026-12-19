@@ -1129,7 +1129,7 @@ class Pen:
 
             if was_drag:
                 self.last_click = 0
-            elif self.down and (not self.gesture or moved < 22) and not getattr(self, "long_fired", False):
+            elif self.down and (not self.gesture if self.get_mode() == "gestures" else (not self.gesture or moved < 22)) and not getattr(self, "long_fired", False):
                 now = time.time()
                 if now - getattr(self, "last_click", 0) < 0.45:
                     self.last_click = 0
