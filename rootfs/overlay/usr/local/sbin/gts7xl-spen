@@ -775,6 +775,26 @@ class Pen:
                         dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER).RemoveDevice(dev)
 
         need_scan = (len(candidates) == 0) or any(not p.get("Connected") for _, p in candidates)
+        if need_scan and len(self.pens) == 0:
+            docked = False
+            for dp in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/pen_docked"):
+                try:
+                    with open(dp) as df:
+                        if df.read().strip() == "1":
+                            docked = True
+                            break
+                except OSError:
+                    pass
+            if docked:
+                self.dock_retry = getattr(self, "dock_retry", 0) + 1
+                if self.dock_retry >= 3:
+                    self.dock_retry = 0
+                    self.claim_attached_pen()
+                    return
+            else:
+                self.dock_retry = 0
+        else:
+            self.dock_retry = 0
         if need_scan and not adapter["Discovering"]:
             self.scan_ticks = getattr(self, "scan_ticks", 0) + 1
             if len(candidates) == 0 or self.scan_ticks >= 3:
