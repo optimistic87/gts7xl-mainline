@@ -56,3 +56,10 @@ want sinks limited module-ladspa-sink sink_name=limited master=speakers plugin=f
 pa set-sink-volume limited 65%
 pa set-default-sink limited
 want sources mic module-alsa-source device=hw:0,1 source_name=mic source_properties="device.description=Microphone priority.session=100 priority.driver=100" rate=48000 format=s16le channels=1
+
+pactl list sink-inputs | awk '
+  /^Sink Input #/ { id = substr($3, 2) }
+  /node\.name = "output\.filter-chain/ { print id }
+' | while read -r id; do
+  [ -n "$id" ] && pactl move-sink-input "$id" speakers 2>/dev/null
+done
