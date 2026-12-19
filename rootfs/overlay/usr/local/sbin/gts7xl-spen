@@ -1029,9 +1029,12 @@ class Pen:
                 if path_len >= 16 and abs(sum_dy) > abs(sum_dx) * 1.15 and abs(getattr(self, "g_turn_sum", 0.0)) < 1.8:
                     self.g_live_scroll = True
             if getattr(self, "g_live_scroll", False):
-                mult = 1.4 + min(3.2, abs(dy) / 38.0)
+                mult = 1.4 + min(3.4, abs(dy) / 35.0)
                 sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
-                self.tp_scroll.drag_move(dy * mult * sign)
+                hi = int(round(dy * mult * sign * 2.2))
+                if hi != 0:
+                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, hi))
+                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
                 return
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
