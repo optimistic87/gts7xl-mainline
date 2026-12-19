@@ -1,10 +1,13 @@
 import GLib from 'gi://GLib';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 export default class SPenPtrExtension {
     enable() {
         this._last = '';
-        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+        this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
             try {
+                if (Main.sessionMode.isLocked || !Main.layoutManager.monitors.length)
+                    return GLib.SOURCE_CONTINUE;
                 const [px, py] = global.get_pointer();
                 const sw = global.stage.width || 2800;
                 const sh = global.stage.height || 1752;
