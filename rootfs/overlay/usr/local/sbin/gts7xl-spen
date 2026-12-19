@@ -67,6 +67,85 @@ def update_status(text, notify_title=None, notify_body=None):
             f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u user)/bus notify-send -t 2500 -i input-tablet \"{notify_title}\" \"{notify_body}\""
         ])
 
+class TrackpadScroll:
+    def __init__(self):
+        self.fd = os.open("/dev/uinput", os.O_WRONLY)
+        fcntl.ioctl(self.fd, 0x40045564, EV_KEY)
+        for k in (BTN_LEFT, BTN_RIGHT, 330, 325, 333):  # BTN_TOUCH, BTN_TOOL_FINGER, BTN_TOOL_DOUBLETAP
+            fcntl.ioctl(self.fd, 0x40045565, k)
+        fcntl.ioctl(self.fd, 0x40045564, 3)  # EV_ABS
+        axes = [
+            (0x00, 0, 2000),   # ABS_X
+            (0x01, 0, 1500),   # ABS_Y
+            (0x2f, 0, 1),      # ABS_MT_SLOT
+            (0x39, 0, 65535),  # ABS_MT_TRACKING_ID
+            (0x35, 0, 2000),   # ABS_MT_POSITION_X
+            (0x36, 0, 1500),   # ABS_MT_POSITION_Y
+        ]
+        for code, lo, hi in axes:
+            fcntl.ioctl(self.fd, 0x40045567, code)
+            abs_setup = struct.pack("<Hxxiiiiii", code, 0, lo, hi, 0, 0, 20)
+            fcntl.ioctl(self.fd, 0x401c5504, abs_setup)
+        setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5352, 1, b"S Pen Precision Touchpad", 0)
+        fcntl.ioctl(self.fd, 0x405c5503, setup)
+        fcntl.ioctl(self.fd, 0x5501)
+        self.tid = 1
+        self.busy = False
+
+    def _ev(self, t, c, v):
+        os.write(self.fd, struct.pack("<qqHHi", 0, 0, t, c, int(v)))
+
+    def two_finger_scroll(self, dy):
+        if self.busy:
+            return
+        self.busy = True
+        y = [750.0]
+        step_y = float(dy) / 7.0
+        steps = [7]
+        t0, t1 = self.tid, self.tid + 1
+        self.tid = (self.tid + 2) % 60000 + 1
+
+        self._ev(3, 0x2f, 0)
+        self._ev(3, 0x39, t0)
+        self._ev(3, 0x35, 800)
+        self._ev(3, 0x36, int(y[0]))
+        self._ev(3, 0x2f, 1)
+        self._ev(3, 0x39, t1)
+        self._ev(3, 0x35, 1200)
+        self._ev(3, 0x36, int(y[0]))
+        self._ev(EV_KEY, 330, 1)
+        self._ev(EV_KEY, 333, 1)  # BTN_TOOL_DOUBLETAP
+        self._ev(3, 0x00, 800)
+        self._ev(3, 0x01, int(y[0]))
+        self._ev(EV_SYN, 0, 0)
+
+        def _step():
+            y[0] = max(60.0, min(1440.0, y[0] + step_y))
+            iy = int(y[0])
+            self._ev(3, 0x2f, 0)
+            self._ev(3, 0x35, 800)
+            self._ev(3, 0x36, iy)
+            self._ev(3, 0x2f, 1)
+            self._ev(3, 0x35, 1200)
+            self._ev(3, 0x36, iy)
+            self._ev(3, 0x00, 800)
+            self._ev(3, 0x01, iy)
+            self._ev(EV_SYN, 0, 0)
+            steps[0] -= 1
+            if steps[0] <= 0:
+                self._ev(3, 0x2f, 0)
+                self._ev(3, 0x39, -1)
+                self._ev(3, 0x2f, 1)
+                self._ev(3, 0x39, -1)
+                self._ev(EV_KEY, 333, 0)
+                self._ev(EV_KEY, 330, 0)
+                self._ev(EV_SYN, 0, 0)
+                self.busy = False
+                return False
+            return True
+
+        GLib.timeout_add(10, _step)
+
 class TouchPinch:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
@@ -301,8 +380,9 @@ def do_action(keys, action, touch=None, keep_held=False, dist=280.0):
         pass
     act = actions.get(action)
     if act in ("touch_scroll_down", "touch_scroll_up"):
-        strength = max(0.7, min(2.4, float(dist) / 220.0))
-        keys.smooth_scroll(-1 if act == "touch_scroll_down" else 1, strength=strength)
+        tp = getattr(keys, "tp_scroll", None)
+        if tp is not None:
+            tp.two_finger_scroll(-float(dist) if act == "touch_scroll_down" else float(dist))
         return
     if act in ("pinch_out", "pinch_in") and touch is not None:
         touch.step_pinch(1.0 if act == "pinch_out" else -1.0, keep_held=keep_held)
@@ -376,6 +456,8 @@ class Pen:
         self.bus = dbus.SystemBus()
         self.keys = Keys()
         self.touch = TouchPinch()
+        self.tp_scroll = TrackpadScroll()
+        self.keys.tp_scroll = self.tp_scroll
         self.pens = {}
         self.char_to_dev = {}
         self.bat_to_dev = {}
