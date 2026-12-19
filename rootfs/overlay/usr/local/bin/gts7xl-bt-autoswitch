@@ -1,11 +1,18 @@
 #!/bin/bash
+move_app_streams() {
+  local TARGET="$1"
+  pactl list short sink-inputs | awk '
+    $3 != "module-ladspa-sink.c" && $0 !~ /easyeffects/ { print $1 }
+  ' | while read -r id; do
+    [ -n "$id" ] && pactl move-sink-input "$id" "$TARGET" 2>/dev/null
+  done
+}
+
 switch_to_bt() {
   BT_SINK=$(pactl list short sinks | awk '/bluez_output\./ {print $2; exit}')
   if [ -n "$BT_SINK" ]; then
     pactl set-default-sink "$BT_SINK" 2>/dev/null
-    for id in $(pactl list short sink-inputs | awk '{print $1}'); do
-      pactl move-sink-input "$id" "$BT_SINK" 2>/dev/null
-    done
+    move_app_streams "$BT_SINK"
   fi
 }
 
@@ -18,12 +25,9 @@ switch_to_speakers() {
     TARGET="speakers"
   fi
   pactl set-default-sink "$TARGET" 2>/dev/null
-  for id in $(pactl list short sink-inputs | awk '{print $1}'); do
-    pactl move-sink-input "$id" "$TARGET" 2>/dev/null
-  done
+  move_app_streams "$TARGET"
 }
 
-# При старте сразу проверяем, не подключена ли уже гарнитура
 switch_to_bt
 
 pactl subscribe | while read -r line; do
