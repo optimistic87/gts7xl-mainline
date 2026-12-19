@@ -674,24 +674,38 @@ class Pen:
 
     def refresh_status(self, notify_title=None, notify_body=None):
         m_names = {"gestures": "Жесты", "pointer": "Указка", "trackpad": "Трекпад"}
-        bolt = "⚡ " if self.is_docked() else ""
+        docked = self.is_docked()
+        if not docked:
+            self.docked_dev = None
         active = [(dev, info) for dev, info in self.pens.items() if info.get("char")]
         if not active:
             m_label = m_names.get(self.get_mode(), "Жесты")
+            bolt = "⚡ " if docked else ""
             update_status(f"{m_label} · {bolt}—", notify_title, notify_body)
             return
         if len(active) == 1:
             dev, info = active[0]
             m_label = m_names.get(self.get_mode(dev), "Жесты")
             bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
+            bolt = "⚡ " if docked else ""
             update_status(f"{m_label} · {bolt}{bat}", notify_title, notify_body)
             return
+        target_dev = getattr(self, "docked_dev", None) if docked else None
+        if docked and target_dev not in {d for d, _ in active}:
+            charging_devs = [d for d, inf in active if inf.get("bat") is not None and inf["bat"] < 100]
+            if len(charging_devs) == 1:
+                target_dev = charging_devs[0]
         parts = []
+        any_bolt = False
         for idx, (dev, info) in enumerate(active, 1):
             m_label = m_names.get(self.get_mode(dev), "Жесты")
             bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
-            parts.append(f"{idx}: {m_label} {bat}")
-        update_status(f"{bolt}{' | '.join(parts)}", notify_title, notify_body)
+            b = "⚡ " if (docked and dev == target_dev) else ""
+            if b:
+                any_bolt = True
+            parts.append(f"{idx}: {m_label} {b}{bat}")
+        prefix = "⚡ " if (docked and not any_bolt) else ""
+        update_status(f"{prefix}{' | '.join(parts)}", notify_title, notify_body)
 
     def _drop_dev(self, dev):
         info = self.pens.pop(dev, None)
@@ -863,6 +877,8 @@ class Pen:
                     pass
             return
         if info["char"]:
+            if self.is_docked():
+                self.docked_dev = dev
             self.pens[dev] = info
             self.save_known(addr)
             device_props = dbus.Interface(self.bus.get_object(BLUEZ, dev), PROPS)
@@ -877,11 +893,15 @@ class Pen:
     def props_changed(self, iface, changed, invalidated, path=None):
         if iface == CHAR and path in self.char_to_dev and "Value" in changed:
             self.active_dev = self.char_to_dev[path]
+            if self.is_docked():
+                self.docked_dev = self.active_dev
             self.event(bytes(changed["Value"]))
         elif iface == CHAR and path in self.bat_to_dev and "Value" in changed:
             val = bytes(changed["Value"])
             if val:
                 dev = self.bat_to_dev[path]
+                if self.is_docked():
+                    self.docked_dev = dev
                 if dev in self.pens:
                     self.pens[dev]["bat"] = int(val[0])
                 self.refresh_status()
