@@ -348,6 +348,29 @@ class Keys:
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, key, value))
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
 
+    def emit_2d_scroll(self, v_hi, h_hi):
+        v_hi = int(round(v_hi))
+        h_hi = int(round(h_hi))
+        if v_hi == 0 and h_hi == 0:
+            return
+        if v_hi != 0:
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, v_hi))
+            va = getattr(self, "v_acc", 0) + v_hi
+            vt = int(va / 120)
+            if vt != 0:
+                os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x08, vt))
+                va -= vt * 120
+            self.v_acc = va
+        if h_hi != 0:
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, h_hi))
+            ha = getattr(self, "h_acc", 0) + h_hi
+            ht = int(ha / 120)
+            if ht != 0:
+                os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x06, ht))
+                ha -= ht * 120
+            self.h_acc = ha
+        os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+
     def smooth_hscroll(self, direction, strength=1.0):
         steps = [6]
         hi = int(round(direction * 90 * strength))
@@ -1013,14 +1036,7 @@ class Pen:
                 drag_kind = getattr(self, "active_drag", "cursor")
                 if drag_kind == "finger":
                     self.tx = self.ty = 0.0
-                    v_hi = int(round(my_in * 1.6))
-                    h_hi = int(round(mx_in * 1.6))
-                    if v_hi != 0 or h_hi != 0:
-                        if v_hi != 0:
-                            os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, v_hi))
-                        if h_hi != 0:
-                            os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, h_hi))
-                        os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+                    self.keys.emit_2d_scroll(my_in * 1.8, mx_in * 1.8)
                 else:
                     if drag_kind == "select" and getattr(self, "gesture", False):
                         self.keys.press_left()
@@ -1060,21 +1076,15 @@ class Pen:
             if getattr(self, "g_live_scroll", False):
                 speed_g = (dx * dx + dy * dy) ** 0.5
                 mult = 1.4 + min(3.4, speed_g / 35.0)
-                sent = False
+                v_hi = 0
+                h_hi = 0
                 if v_act:
                     v_sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
                     v_hi = int(round(dy * mult * v_sign * 2.2))
-                    if v_hi != 0:
-                        os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, v_hi))
-                        sent = True
                 if h_act:
                     h_sign = 1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else -1.0
                     h_hi = int(round(dx * mult * h_sign * 2.2))
-                    if h_hi != 0:
-                        os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, h_hi))
-                        sent = True
-                if sent:
-                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+                self.keys.emit_2d_scroll(v_hi, h_hi)
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
             if prev is not None:
