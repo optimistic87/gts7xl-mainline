@@ -598,6 +598,17 @@ class Pen:
         try:
             path, adapter = self.adapter()
             if path and adapter["Powered"]:
+                ad_obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
+                for dev, ifaces in list(self.objects().items()):
+                    pr = ifaces.get(DEVICE)
+                    if pr and (str(pr.get("Address")) in self.known_list() or self.is_pen(pr)):
+                        info = self.pens.get(dev)
+                        if not pr.get("Connected") or not info or info.get("bat") is None:
+                            self._drop_dev(dev)
+                            try:
+                                ad_obj.RemoveDevice(dev)
+                            except dbus.DBusException:
+                                pass
                 self.forget_unpaired()
                 obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
                 if not adapter["Discovering"]:
@@ -766,7 +777,6 @@ class Pen:
                 self.scan_ticks = 0
                 obj = dbus.Interface(self.bus.get_object(BLUEZ, path), ADAPTER)
                 obj.SetDiscoveryFilter({"Transport": "le"})
-                toggle_charging()
                 obj.StartDiscovery()
                 print("looking for pens", flush=True)
                 GLib.timeout_add_seconds(5, lambda: obj.StopDiscovery() if adapter["Discovering"] else False)
@@ -808,6 +818,15 @@ class Pen:
                     info["bat"] = int(obj.ReadValue({})[0])
                 except dbus.DBusException:
                     pass
+        if info["char"] and info["bat"] is None:
+            self._drop_dev(dev)
+            apath, _ = self.adapter()
+            if apath:
+                try:
+                    dbus.Interface(self.bus.get_object(BLUEZ, apath), ADAPTER).RemoveDevice(dev)
+                except dbus.DBusException:
+                    pass
+            return
         if info["char"]:
             self.pens[dev] = info
             self.save_known(addr)
