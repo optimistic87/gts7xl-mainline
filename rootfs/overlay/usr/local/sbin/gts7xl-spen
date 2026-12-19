@@ -235,6 +235,8 @@ class Keys:
         fcntl.ioctl(self.fd, 0x40045564, EV_REL)
         fcntl.ioctl(self.fd, 0x40045566, REL_X)
         fcntl.ioctl(self.fd, 0x40045566, REL_Y)
+        fcntl.ioctl(self.fd, 0x40045566, 0x08)  # REL_WHEEL
+        fcntl.ioctl(self.fd, 0x40045566, 0x0b)  # REL_WHEEL_HI_RES
         setup = struct.pack("<4H80sI", 3, 0x04e8, 0x5350, 1, b"S Pen", 0)
         fcntl.ioctl(self.fd, 0x405c5503, setup)
         fcntl.ioctl(self.fd, 0x5501)
@@ -243,6 +245,22 @@ class Keys:
         for value in (1, 0):
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_KEY, key, value))
             os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+
+    def smooth_scroll(self, direction, strength=1.0):
+        steps = [6]
+        hi = int(round(direction * 90 * strength))
+        if hi == 0:
+            hi = 60 if direction > 0 else -60
+        first = [True]
+        def _tick():
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, hi))
+            if first[0]:
+                first[0] = False
+                os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x08, int(direction)))
+            os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
+            steps[0] -= 1
+            return steps[0] > 0
+        GLib.timeout_add(14, _tick)
 
     def press_left(self):
         if not getattr(self, "left_down", False):
@@ -282,8 +300,9 @@ def do_action(keys, action, touch=None, keep_held=False, dist=280.0):
     except OSError:
         pass
     act = actions.get(action)
-    if act in ("touch_scroll_down", "touch_scroll_up") and touch is not None:
-        touch.flick_scroll(-float(dist) if act == "touch_scroll_down" else float(dist))
+    if act in ("touch_scroll_down", "touch_scroll_up"):
+        strength = max(0.7, min(2.4, float(dist) / 220.0))
+        keys.smooth_scroll(-1 if act == "touch_scroll_down" else 1, strength=strength)
         return
     if act in ("pinch_out", "pinch_in") and touch is not None:
         touch.step_pinch(1.0 if act == "pinch_out" else -1.0, keep_held=keep_held)
@@ -885,7 +904,7 @@ class Pen:
             self.g_samples = samples
         samples.append((dx, dy))
         path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
-        if path_len > 90:
+        if path_len > 22:
             self.gesture = True
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
@@ -1018,7 +1037,7 @@ class Pen:
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
-                if path_len >= 42:
+                if path_len >= 22:
                     flick_dist = max(180.0, min(520.0, path_len * 2.4))
                     if abs(sum_dx) > abs(sum_dy):
                         do_action(self.keys, touch=self.touch, action="swipe_right" if sum_dx > 0 else "swipe_left", dist=flick_dist)
