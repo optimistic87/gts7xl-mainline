@@ -1025,8 +1025,8 @@ class Pen:
         if acts_now.get("swipe_up") in ("touch_scroll_down", "touch_scroll_up"):
             sum_dx = sum(x for x, _ in samples)
             sum_dy = sum(y for _, y in samples)
-            if not getattr(self, "g_live_scroll", False):
-                if path_len >= 16 and abs(sum_dy) > abs(sum_dx) * 1.15 and abs(getattr(self, "g_turn_sum", 0.0)) < 1.8:
+            if not getattr(self, "g_live_scroll", False) and not getattr(self, "g_circle_fired", False):
+                if path_len >= 34 and abs(sum_dy) > abs(sum_dx) * 1.6 and abs(getattr(self, "g_turn_sum", 0.0)) < 0.85:
                     self.g_live_scroll = True
             if getattr(self, "g_live_scroll", False):
                 mult = 1.4 + min(3.4, abs(dy) / 35.0)
@@ -1035,7 +1035,6 @@ class Pen:
                 if hi != 0:
                     os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, hi))
                     os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
-                return
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
             if prev is not None:
@@ -1043,7 +1042,8 @@ class Pen:
                 ang_step = math.atan2(px * dy - py * dx, px * dx + py * dy)
                 if abs(ang_step) < 1.8:
                     tsum = getattr(self, "g_turn_sum", 0.0) + ang_step
-                    if abs(tsum) >= 2.6 and path_len >= 140:
+                    if abs(tsum) >= 2.3 and path_len >= 110:
+                        self.g_live_scroll = False
                         g_name = "circle_cw" if tsum > 0 else "circle_ccw"
                         acts = dict(DEFAULT_ACTIONS)
                         try:
