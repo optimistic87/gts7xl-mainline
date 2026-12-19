@@ -1051,31 +1051,29 @@ class Pen:
             self._acts_cache = acts_c
             self._acts_ts = now_m
         acts_now = getattr(self, "_acts_cache", DEFAULT_ACTIONS)
-        if acts_now.get("swipe_up") in ("touch_scroll_down", "touch_scroll_up"):
-            sum_dx = sum(x for x, _ in samples)
-            sum_dy = sum(y for _, y in samples)
+        v_act = acts_now.get("swipe_up") in ("touch_scroll_down", "touch_scroll_up")
+        h_act = acts_now.get("swipe_right") in ("touch_scroll_right", "touch_scroll_left") or acts_now.get("swipe_left") in ("touch_scroll_right", "touch_scroll_left")
+        if v_act or h_act:
             if not getattr(self, "g_live_scroll", False) and not getattr(self, "g_circle_fired", False):
-                if path_len >= 34 and abs(sum_dy) > abs(sum_dx) * 1.6 and abs(getattr(self, "g_turn_sum", 0.0)) < 0.85:
+                if path_len >= 34 and abs(getattr(self, "g_turn_sum", 0.0)) < 0.85:
                     self.g_live_scroll = True
             if getattr(self, "g_live_scroll", False):
-                mult = 1.4 + min(3.4, abs(dy) / 35.0)
-                sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
-                hi = int(round(dy * mult * sign * 2.2))
-                if hi != 0:
-                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, hi))
-                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
-        if acts_now.get("swipe_right") in ("touch_scroll_right", "touch_scroll_left") or acts_now.get("swipe_left") in ("touch_scroll_right", "touch_scroll_left"):
-            sum_dx = sum(x for x, _ in samples)
-            sum_dy = sum(y for _, y in samples)
-            if not getattr(self, "g_live_hscroll", False) and not getattr(self, "g_circle_fired", False):
-                if path_len >= 34 and abs(sum_dx) > abs(sum_dy) * 1.6 and abs(getattr(self, "g_turn_sum", 0.0)) < 0.85:
-                    self.g_live_hscroll = True
-            if getattr(self, "g_live_hscroll", False):
-                mult = 1.4 + min(3.4, abs(dx) / 35.0)
-                sign = 1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else -1.0
-                hi = int(round(dx * mult * sign * 2.2))
-                if hi != 0:
-                    os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, hi))
+                speed_g = (dx * dx + dy * dy) ** 0.5
+                mult = 1.4 + min(3.4, speed_g / 35.0)
+                sent = False
+                if v_act:
+                    v_sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
+                    v_hi = int(round(dy * mult * v_sign * 2.2))
+                    if v_hi != 0:
+                        os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0b, v_hi))
+                        sent = True
+                if h_act:
+                    h_sign = 1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else -1.0
+                    h_hi = int(round(dx * mult * h_sign * 2.2))
+                    if h_hi != 0:
+                        os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_REL, 0x0c, h_hi))
+                        sent = True
+                if sent:
                     os.write(self.keys.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
         if (dx * dx + dy * dy) >= 25:
             prev = getattr(self, "g_prev_vec", None)
