@@ -1050,7 +1050,7 @@ class Pen:
             self.ndx = getattr(self, "ndx", 0.0) + mx_in
             self.ndy = getattr(self, "ndy", 0.0) + my_in
             sens = max(0.3, (scale_x + scale_y) * 0.5)
-            if getattr(self, "tap_hold", False) and not self.gesture and (self.sx + self.sy) > (8.0 * sens):
+            if getattr(self, "tap_hold", False) and not self.gesture and (self.sx + self.sy) > (28.0 * sens) and (time.monotonic() - getattr(self, "press_ts", 0.0)) >= 0.14:
                 self.active_drag = "select"
                 self.last_click = 0
                 self.gesture = True
@@ -1332,7 +1332,8 @@ class Pen:
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
-                if path_len >= 22:
+                min_sw = 42 if (time.time() - getattr(self, "last_click", 0)) < 0.60 else 22
+                if path_len >= min_sw:
                     flick_dist = max(180.0, min(520.0, path_len * 2.4))
                     if abs(sum_dx) > abs(sum_dy):
                         do_action(self.keys, touch=self.touch, action="swipe_right" if sum_dx > 0 else "swipe_left", dist=flick_dist)
@@ -1344,7 +1345,7 @@ class Pen:
                 self.last_click = 0
             elif self.down and (not self.gesture if self.get_mode() == "gestures" else (not self.gesture or moved < 22)) and not getattr(self, "long_fired", False):
                 now = time.time()
-                if now - getattr(self, "last_click", 0) < 0.45:
+                if now - getattr(self, "last_click", 0) < 0.55:
                     self.last_click = 0
                     order = ["gestures", "pointer", "trackpad"]
                     cur = self.get_mode()
