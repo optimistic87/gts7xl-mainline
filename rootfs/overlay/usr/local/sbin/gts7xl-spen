@@ -847,7 +847,7 @@ class Pen:
                         chosen = acts.get(g_name)
                         one_shot = {"magnifier", "playpause", "mute", "screenshot", "enter", "escape", "space"}
                         if not (chosen in one_shot and getattr(self, "g_circle_fired", False)):
-                            do_action(self.keys, touch=self.touch, action=g_name, touch=self.touch, keep_held=True)
+                            do_action(self.keys, action=g_name, touch=self.touch, keep_held=True)
                             self.g_circle_fired = True
                         tsum = 0.0
                     self.g_turn_sum = tsum
