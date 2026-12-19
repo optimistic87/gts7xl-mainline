@@ -989,6 +989,9 @@ class Pen:
             norm = min(speed / 250.0, 1.5)
             base = 0.26 if mode == "trackpad" else 0.30
             base_gain = base + 0.42 * (norm ** 1.15)
+            if speed < 18.0:
+                t_low = max(0.0, (speed - 2.2) / 15.8)
+                base_gain *= 0.42 + 0.58 * (t_low ** 0.85)
             mx_in = px * base_gain * scale_x
             my_in = py * base_gain * scale_y
             self.sx = getattr(self, "sx", 0.0) + abs(mx_in)
