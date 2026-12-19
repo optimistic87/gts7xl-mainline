@@ -11,3 +11,12 @@ xkb-options=@as []
 
 [org/gnome/desktop/wm/keybindings]
 switch-input-source=['<Super>space', '<Alt>Shift_L', '<Shift>Alt_L']
+
+[org/gnome/shell/extensions/dash-to-panel]
+extension-version=74
+panel-anchors='{}'
+panel-element-positions='{}'
+panel-lengths='{}'
+panel-positions='{}'
+panel-sizes='{}'
+prefs-opened=false
