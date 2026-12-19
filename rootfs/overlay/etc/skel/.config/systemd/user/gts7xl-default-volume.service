@@ -1,0 +1,11 @@
+[Unit]
+Description=Set safe 40% default audio volume on login
+After=wireplumber.service pipewire.service
+Wants=wireplumber.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 1.5; wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.40'
+
+[Install]
+WantedBy=default.target
