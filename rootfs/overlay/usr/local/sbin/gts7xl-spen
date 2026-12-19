@@ -709,7 +709,9 @@ class Pen:
             px = dx * math.cos(ang) - dy * math.sin(ang)
             py = dx * math.sin(ang) + dy * math.cos(ang)
             speed = (px * px + py * py) ** 0.5
-            if speed < 1.2:
+            if speed < 2.2:
+                return
+            if (time.monotonic() - getattr(self, "press_ts", 0.0)) < 0.09 and speed < 14.0:
                 return
             norm = min(speed / 250.0, 1.5)
             base = 0.26 if mode == "trackpad" else 0.30
@@ -955,6 +957,7 @@ class Pen:
                         self.keys.tap(BTN_LEFT)
                     else:
                         do_action(self.keys, "click")
+            self.tx = self.ty = 0.0
             self.touch.end()
             self.keys.release_left()
             self.active_drag = "cursor"
