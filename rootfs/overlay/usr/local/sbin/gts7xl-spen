@@ -1079,7 +1079,6 @@ class Pen:
                     tsum = getattr(self, "g_turn_sum", 0.0) + ang_step
                     if abs(tsum) >= 2.3 and path_len >= 110:
                         self.g_live_scroll = False
-            self.g_live_hscroll = False
                         g_name = "circle_cw" if tsum > 0 else "circle_ccw"
                         acts = dict(DEFAULT_ACTIONS)
                         try:
@@ -1199,11 +1198,11 @@ class Pen:
             was_drag = getattr(self, "active_drag", "cursor") != "cursor"
             self.p_ring = []
             self.sx = self.sy = self.ndx = self.ndy = 0.0
-            live_scrolled = getattr(self, "g_live_scroll", False)
-            self.g_live_scroll = False
+            live_scrolled = getattr(self, "g_live_scroll", False) or getattr(self, "g_live_hscroll", False)
             self.g_live_hscroll = False
+            self.g_live_scroll = False
             self.tp_scroll.end()
-            if self.down and samples and not circle_fired and not live_scrolled and not getattr(self, "g_live_hscroll", False) and self.get_mode() == "gestures":
+            if self.down and samples and not circle_fired and not live_scrolled and self.get_mode() == "gestures":
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
