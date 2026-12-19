@@ -180,6 +180,24 @@ class TouchPinch:
         self._ev(3, 0x01, cy)
         self._ev(EV_SYN, 0, 0)
 
+    def step_pinch(self, direction, keep_held=False):
+        if self.mode != "pinch":
+            self.pinch_r = 280.0
+            self.begin(self.pinch_r)
+        steps_left = [4]
+        def _anim():
+            if self.mode != "pinch":
+                return False
+            self.pinch_r = max(45.0, min(720.0, getattr(self, "pinch_r", 280.0) + 24.0 * direction))
+            self.update(self.pinch_r)
+            steps_left[0] -= 1
+            if steps_left[0] <= 0:
+                if not keep_held:
+                    GLib.timeout_add(30, lambda: self.end() and False)
+                return False
+            return True
+        GLib.timeout_add(10, _anim)
+
     def end(self):
         if not self.mode:
             return
@@ -239,7 +257,7 @@ class Keys:
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
 
 
-def do_action(keys, action):
+def do_action(keys, action, touch=None, keep_held=False):
     actions = dict(DEFAULT_ACTIONS)
     try:
         with open(ACTIONS_FILE) as f:
@@ -249,6 +267,9 @@ def do_action(keys, action):
     except OSError:
         pass
     act = actions.get(action)
+    if act in ("pinch_out", "pinch_in") and touch is not None:
+        touch.step_pinch(1.0 if act == "pinch_out" else -1.0, keep_held=keep_held)
+        return
     if act in ("magnifier", "magnifier_in", "magnifier_out"):
         arg = "in" if act == "magnifier_in" else ("out" if act == "magnifier_out" else "toggle")
         subprocess.Popen(["/usr/local/bin/gts7xl-magnifier-toggle", arg])
@@ -826,7 +847,7 @@ class Pen:
                         chosen = acts.get(g_name)
                         one_shot = {"magnifier", "playpause", "mute", "screenshot", "enter", "escape", "space"}
                         if not (chosen in one_shot and getattr(self, "g_circle_fired", False)):
-                            do_action(self.keys, g_name)
+                            do_action(self.keys, touch=self.touch, action=g_name, touch=self.touch, keep_held=True)
                             self.g_circle_fired = True
                         tsum = 0.0
                     self.g_turn_sum = tsum
@@ -936,9 +957,9 @@ class Pen:
                 sum_dy = sum(y for _, y in samples)
                 if path_len >= 100:
                     if abs(sum_dx) > abs(sum_dy):
-                        do_action(self.keys, "swipe_right" if sum_dx > 0 else "swipe_left")
+                        do_action(self.keys, touch=self.touch, action="swipe_right" if sum_dx > 0 else "swipe_left")
                     else:
-                        do_action(self.keys, "swipe_down" if sum_dy > 0 else "swipe_up")
+                        do_action(self.keys, touch=self.touch, action="swipe_down" if sum_dy > 0 else "swipe_up")
                     self.gesture = True
 
             if was_drag:
@@ -956,7 +977,7 @@ class Pen:
                     if self.get_mode() in ("pointer", "trackpad"):
                         self.keys.tap(BTN_LEFT)
                     else:
-                        do_action(self.keys, "click")
+                        do_action(self.keys, touch=self.touch, action="click")
             self.tx = self.ty = 0.0
             self.touch.end()
             self.keys.release_left()

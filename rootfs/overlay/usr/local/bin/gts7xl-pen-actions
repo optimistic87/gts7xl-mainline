@@ -25,6 +25,7 @@ CHOICES = [
     ("enter", "Enter"), ("escape", "Escape"), ("space", "Space"), ("screenshot", "Screenshot"),
     ("zoom_in", "Zoom in (Ctrl + +)"), ("zoom_out", "Zoom out (Ctrl + -)"),
     ("zoom_reset", "Zoom reset (Ctrl + 0)"), ("magnifier", "Screen magnifier (toggle)"), ("magnifier_in", "Magnifier zoom in (+0.5x)"), ("magnifier_out", "Magnifier zoom out (-0.5x)"),
+    ("pinch_out", "Touchscreen pinch out (Zoom in)"), ("pinch_in", "Touchscreen pinch in (Zoom out)"),
 ]
 
 
