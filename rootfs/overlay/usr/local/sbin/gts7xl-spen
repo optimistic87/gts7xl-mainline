@@ -1050,13 +1050,13 @@ class Pen:
                             self.pinch_r = 240.0
                             self.touch.begin(self.pinch_r)
                     else:
-                        rec = ring[-5:]
+                        rec = ring[-10:]
                         recent_path = sum((x * x + y * y) ** 0.5 for x, y in rec)
                         rdx = sum(x for x, _ in rec)
                         rdy = sum(y for _, y in rec)
                         recent_net = (rdx * rdx + rdy * rdy) ** 0.5
-                        sharp_rev = any(abs(a) > 2.0 for a in turns[-3:])
-                        if (len(rec) >= 4 and recent_path >= (35.0 * sens) and recent_net > recent_path * 0.86) or sharp_rev:
+                        sharp_rev = any(abs(a) > 2.2 for a in turns[-3:])
+                        if (len(rec) >= 9 and recent_path >= (75.0 * sens) and recent_net > recent_path * 0.90) or sharp_rev:
                             self.p_zooming = False
                             self.p_ring = []
                             self.touch.end()
@@ -1104,11 +1104,11 @@ class Pen:
             self._acts_cache = acts_c
             self._acts_ts = now_m
         acts_now = getattr(self, "_acts_cache", DEFAULT_ACTIONS)
-        if getattr(self.touch, "mode", None) == "pinch" and len(samples) >= 5:
-            rec_g = samples[-5:]
+        if getattr(self.touch, "mode", None) == "pinch" and len(samples) >= 10:
+            rec_g = samples[-10:]
             rp_g = sum((x * x + y * y) ** 0.5 for x, y in rec_g)
             rn_g = (sum(x for x, _ in rec_g) ** 2 + sum(y for _, y in rec_g) ** 2) ** 0.5
-            if rp_g >= 40 and rn_g > rp_g * 0.86:
+            if rp_g >= 75 and rn_g > rp_g * 0.90:
                 self.touch.end()
                 self.g_circle_fired = False
                 self.g_angles = []
