@@ -257,7 +257,7 @@ class Keys:
         os.write(self.fd, struct.pack("<qqHHi", 0, 0, EV_SYN, 0, 0))
 
 
-def do_action(keys, action, touch=None, keep_held=False):
+def do_action(keys, action, touch=None, keep_held=False, dist=280.0):
     actions = dict(DEFAULT_ACTIONS)
     try:
         with open(ACTIONS_FILE) as f:
@@ -1000,11 +1000,12 @@ class Pen:
                 path_len = sum((x * x + y * y) ** 0.5 for x, y in samples)
                 sum_dx = sum(x for x, _ in samples)
                 sum_dy = sum(y for _, y in samples)
-                if path_len >= 100:
+                if path_len >= 42:
+                    flick_dist = max(180.0, min(520.0, path_len * 2.4))
                     if abs(sum_dx) > abs(sum_dy):
-                        do_action(self.keys, touch=self.touch, action="swipe_right" if sum_dx > 0 else "swipe_left")
+                        do_action(self.keys, touch=self.touch, action="swipe_right" if sum_dx > 0 else "swipe_left", dist=flick_dist)
                     else:
-                        do_action(self.keys, touch=self.touch, action="swipe_down" if sum_dy > 0 else "swipe_up")
+                        do_action(self.keys, touch=self.touch, action="swipe_down" if sum_dy > 0 else "swipe_up", dist=flick_dist)
                     self.gesture = True
 
             if was_drag:
