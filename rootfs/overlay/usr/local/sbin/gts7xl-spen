@@ -538,7 +538,7 @@ class Pen:
                                      "org.freedesktop.DBus.ObjectManager")
         self.bus.add_signal_receiver(self.props_changed, "PropertiesChanged", PROPS,
                                      path_keyword="path")
-        GLib.timeout_add_seconds(5, self.tick)
+        GLib.timeout_add_seconds(2, self.tick)
         GLib.idle_add(lambda: self.tick() and False)
         threading.Thread(target=self._watch_dock, daemon=True).start()
 
@@ -581,6 +581,7 @@ class Pen:
             return False
         self._last_claim = now
         update_status("...", "S Pen примагничен", "Перехват и подключение стилуса...")
+        self._finish_claim()
         def _bg_claim():
             for rst in glob.glob("/sys/bus/i2c/drivers/samsung-w90xx/*/pen_ble_reset"):
                 try:
@@ -588,9 +589,8 @@ class Pen:
                         f.write("1")
                 except OSError:
                     pass
-            time.sleep(0.3)
+            time.sleep(0.15)
             toggle_charging()
-            GLib.idle_add(self._finish_claim)
         threading.Thread(target=_bg_claim, daemon=True).start()
         return False
 
@@ -790,8 +790,8 @@ class Pen:
             self.manager.RequestDefaultAgent(AGENT_PATH)
             if not props["Paired"]:
                 toggle_charging()
-                time.sleep(0.5)
-                device.Pair(timeout=20)
+                time.sleep(0.15)
+                device.Pair(timeout=15)
             device.Connect(timeout=30)
             return
         if not props["ServicesResolved"]:
@@ -850,6 +850,8 @@ class Pen:
                 if dev in self.pens:
                     self.pens[dev]["bat"] = int(val[0])
                 self.refresh_status()
+        elif iface == DEVICE and changed.get("ServicesResolved"):
+            GLib.idle_add(lambda: self.step() and False)
         elif iface == DEVICE and changed.get("Connected") == False:
             if path in self.pens:
                 self._drop_dev(path)
