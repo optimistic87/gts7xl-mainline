@@ -388,7 +388,7 @@ class Pen:
                 time.sleep(1.0)
 
     def claim_attached_pen(self):
-        if any(i.get("char") and i.get("bat") is not None for i in self.pens.values()):
+        if len(self.pens) >= 2:
             self.refresh_status()
             return False
         now = time.monotonic()
