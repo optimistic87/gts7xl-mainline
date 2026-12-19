@@ -464,13 +464,23 @@ class Pen:
 
     def refresh_status(self, notify_title=None, notify_body=None):
         m_names = {"gestures": "Жесты", "pointer": "Указка", "trackpad": "Трекпад"}
-        m_label = m_names.get(self.get_mode(), "Жесты")
-        active = [info for info in self.pens.values() if info.get("char")]
+        active = [(dev, info) for dev, info in self.pens.items() if info.get("char")]
         if not active:
+            m_label = m_names.get(self.get_mode(), "Жесты")
             update_status(f"{m_label} · —", notify_title, notify_body)
             return
-        parts = [f"{info['bat']}%" if info.get("bat") is not None else "OK" for info in active]
-        update_status(f"{m_label} · {' | '.join(parts)}", notify_title, notify_body)
+        if len(active) == 1:
+            dev, info = active[0]
+            m_label = m_names.get(self.get_mode(dev), "Жесты")
+            bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
+            update_status(f"{m_label} · {bat}", notify_title, notify_body)
+            return
+        parts = []
+        for idx, (dev, info) in enumerate(active, 1):
+            m_label = m_names.get(self.get_mode(dev), "Жесты")
+            bat = f"{info['bat']}%" if info.get("bat") is not None else "OK"
+            parts.append(f"{idx}: {m_label} {bat}")
+        update_status(" | ".join(parts), notify_title, notify_body)
 
     def _drop_dev(self, dev):
         info = self.pens.pop(dev, None)
@@ -627,6 +637,7 @@ class Pen:
 
     def props_changed(self, iface, changed, invalidated, path=None):
         if iface == CHAR and path in self.char_to_dev and "Value" in changed:
+            self.active_dev = self.char_to_dev[path]
             self.event(bytes(changed["Value"]))
         elif iface == CHAR and path in self.bat_to_dev and "Value" in changed:
             val = bytes(changed["Value"])
@@ -640,23 +651,45 @@ class Pen:
                 self._drop_dev(path)
                 self.refresh_status("S Pen отключён", f"Осталось подключено: {len(self.pens)}")
 
-    def get_mode(self):
-        try:
-            with open(MODE_FILE) as f:
-                return f.read().strip()
-        except OSError:
-            return "gestures"
+    def _mode_path(self, dev=None):
+        d = dev or getattr(self, "active_dev", None)
+        if not d and getattr(self, "pens", None):
+            d = next(iter(self.pens.keys()), None)
+        if d:
+            tag = d.split("/")[-1]
+            return f"/var/lib/gts7xl-spen/mode_{tag}"
+        return MODE_FILE
 
-    def set_mode(self, mode):
-        os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
-        with open(MODE_FILE, "w") as f:
+    def get_mode(self, dev=None):
+        mp = self._mode_path(dev)
+        for path in (mp, MODE_FILE):
+            try:
+                with open(path) as f:
+                    val = f.read().strip()
+                    if val:
+                        return val
+            except OSError:
+                pass
+        return "gestures"
+
+    def set_mode(self, mode, dev=None):
+        d = dev or getattr(self, "active_dev", None)
+        mp = self._mode_path(d)
+        os.makedirs(os.path.dirname(mp), exist_ok=True)
+        with open(mp, "w") as f:
             f.write(mode)
+        if not d or len(getattr(self, "pens", {})) <= 1:
+            with open(MODE_FILE, "w") as f:
+                f.write(mode)
+        self._cfg_ts = 0.0
         self.refresh_status()
-        print("S Pen mode:", mode, flush=True)
+        devs = list(getattr(self, "pens", {}).keys())
+        pen_num = f" #{devs.index(d) + 1}" if (d in devs and len(devs) > 1) else ""
+        print(f"S Pen{pen_num} mode:", mode, flush=True)
         titles = {
-            "gestures": ("S Pen: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
-            "pointer": ("S Pen: Воздушная указка", "Двигайте пером в воздухе как указкой"),
-            "trackpad": ("S Pen: Трекпад (на столе)", "Ведите пером по столу как по графическому планшету"),
+            "gestures": (f"S Pen{pen_num}: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
+            "pointer": (f"S Pen{pen_num}: Воздушная указка", "Двигайте пером в воздухе как указкой"),
+            "trackpad": (f"S Pen{pen_num}: Трекпад (на столе)", "Ведите пером по столу как по графическому планшету"),
         }
         title, body = titles.get(mode, titles["gestures"])
         subprocess.Popen([
@@ -715,8 +748,10 @@ class Pen:
 
     def _get_cached_cfg(self):
         now = time.monotonic()
-        if now - getattr(self, "_cfg_ts", 0.0) > 0.25:
-            m = self.get_mode()
+        cur_dev = getattr(self, "active_dev", None)
+        if now - getattr(self, "_cfg_ts", 0.0) > 0.25 or cur_dev != getattr(self, "_cfg_dev", None):
+            self._cfg_dev = cur_dev
+            m = self.get_mode(cur_dev)
             ang, sx, sy = self.get_cal(m) if m in ("pointer", "trackpad") else (0.0, 1.0, 1.0)
             cal = os.path.exists("/var/lib/gts7xl-spen/calibrating")
             self._cfg_cache = (m, ang, sx, sy, cal)
