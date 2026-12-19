@@ -1036,7 +1036,7 @@ class Pen:
                 drag_kind = getattr(self, "active_drag", "cursor")
                 if drag_kind == "finger":
                     self.tx = self.ty = 0.0
-                    self.keys.emit_2d_scroll(my_in * 1.8, mx_in * 1.8)
+                    self.keys.emit_2d_scroll(-my_in * 1.8, -mx_in * 1.8)
                 else:
                     if drag_kind == "select" and getattr(self, "gesture", False):
                         self.keys.press_left()
@@ -1079,10 +1079,10 @@ class Pen:
                 v_hi = 0
                 h_hi = 0
                 if v_act:
-                    v_sign = 1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else -1.0
+                    v_sign = -1.0 if acts_now.get("swipe_up") == "touch_scroll_down" else 1.0
                     v_hi = int(round(dy * mult * v_sign * 2.2))
                 if h_act:
-                    h_sign = 1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else -1.0
+                    h_sign = -1.0 if acts_now.get("swipe_right") == "touch_scroll_right" else 1.0
                     h_hi = int(round(dx * mult * h_sign * 2.2))
                 self.keys.emit_2d_scroll(v_hi, h_hi)
         if (dx * dx + dy * dy) >= 25:
