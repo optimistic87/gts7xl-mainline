@@ -32,13 +32,13 @@ KEYS = {
 COMBOS = {
     "zoom_in": (29, 13),
     "zoom_out": (29, 12),
-    "zoom_reset": (29, 11),
+    "zoom_reset": (29, 11), "overview": (125,), "back": (56, 105), "forward": (56, 106), "close_tab": (29, 17),
     "magnifier": (56, 125, 9),
 }
 DEFAULT_ACTIONS = {
     "click": "playpause", "swipe_right": "next", "swipe_left": "previous",
     "swipe_up": "volumeup", "swipe_down": "volumedown",
-    "circle_cw": "magnifier_in", "circle_ccw": "magnifier_out",
+    "circle_cw": "magnifier_in", "circle_ccw": "magnifier_out", "hold": "overview",
 }
 EV_SYN, EV_KEY, EV_REL = 0, 1, 2
 REL_X, REL_Y, BTN_LEFT, BTN_RIGHT = 0, 1, 0x110, 0x111
@@ -463,12 +463,14 @@ class Pen:
             f.write(addr)
 
     def refresh_status(self, notify_title=None, notify_body=None):
+        m_names = {"gestures": "Жесты", "pointer": "Указка", "trackpad": "Трекпад"}
+        m_label = m_names.get(self.get_mode(), "Жесты")
         active = [info for info in self.pens.values() if info.get("char")]
         if not active:
-            update_status("—", notify_title, notify_body)
+            update_status(f"{m_label} · —", notify_title, notify_body)
             return
         parts = [f"{info['bat']}%" if info.get("bat") is not None else "OK" for info in active]
-        update_status(" | ".join(parts), notify_title, notify_body)
+        update_status(f"{m_label} · {' | '.join(parts)}", notify_title, notify_body)
 
     def _drop_dev(self, dev):
         info = self.pens.pop(dev, None)
@@ -480,6 +482,10 @@ class Pen:
 
     def tick(self):
         try:
+            cur_m = self.get_mode()
+            if cur_m != getattr(self, "_last_ui_mode", None):
+                self._last_ui_mode = cur_m
+                self.refresh_status()
             objs = self.objects()
             for dev in list(self.pens.keys()):
                 props = objs.get(dev, {}).get(DEVICE)
@@ -645,6 +651,7 @@ class Pen:
         os.makedirs(os.path.dirname(MODE_FILE), exist_ok=True)
         with open(MODE_FILE, "w") as f:
             f.write(mode)
+        self.refresh_status()
         print("S Pen mode:", mode, flush=True)
         titles = {
             "gestures": ("S Pen: Воздушные жесты", "Взмахи и кнопка работают как обычно"),
@@ -880,10 +887,13 @@ class Pen:
                 GLib.source_remove(tid)
             def _on_hold():
                 self.hold_timer = None
-                if self.down and not self.gesture and self.get_mode() in ("pointer", "trackpad"):
+                if self.down and not self.gesture:
                     self.long_fired = True
                     self.last_click = 0
-                    self.keys.tap(BTN_RIGHT)
+                    if self.get_mode() in ("pointer", "trackpad"):
+                        self.keys.tap(BTN_RIGHT)
+                    else:
+                        do_action(self.keys, "hold", touch=self.touch)
                 return False
             self.hold_timer = GLib.timeout_add(620, _on_hold)
         elif kind == 0:
