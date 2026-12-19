@@ -1,9 +1,9 @@
-# Expand GNOME Settings touchpad & mouse speed range (~1.8x) on gts7xl
+# Balanced touchpad & mouse speed range (~1.45x) with high low-speed precision on gts7xl
 evdev:name:Samsung Book Cover Touchpad:*
- EVDEV_ABS_00=0:2559:11
- EVDEV_ABS_01=0:1599:11
- EVDEV_ABS_35=0:2559:11
- EVDEV_ABS_36=0:1599:11
+ EVDEV_ABS_00=0:2559:14
+ EVDEV_ABS_01=0:1599:14
+ EVDEV_ABS_35=0:2559:14
+ EVDEV_ABS_36=0:1599:14
 
 mouse:*:name:*:
- MOUSE_DPI=450@1000
+ MOUSE_DPI=550@1000
