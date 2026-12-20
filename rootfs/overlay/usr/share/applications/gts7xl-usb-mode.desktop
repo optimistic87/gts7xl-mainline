@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Режим USB-C (Tab S7+)
+Comment=Переключить USB-C: Сеть (второй экран), Отладка или Только зарядка
+Icon=network-wired
+Exec=/usr/local/bin/gts7xl-usb-gui
+Terminal=false
+Categories=Settings;System;Network;
