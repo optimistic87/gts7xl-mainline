@@ -1,0 +1,6 @@
+{
+  "uuid": "usb-mode@gts7xl",
+  "name": "USB-C Mode",
+  "description": "Quick Settings toggle for USB-C gadget mode (Network / Debug / Charge only)",
+  "shell-version": ["47", "48", "49", "50", "51"]
+}

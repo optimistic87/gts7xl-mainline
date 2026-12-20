@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=Configure S Pen, Dash to Panel, Touchpad and Russian Keyboard
-Exec=sh -c "gnome-extensions enable spen-indicator@gts7xl; gnome-extensions enable dash-to-panel@https://github.com; [ -f ~/.config/dash-to-panel.dconf ] && dconf load /org/gnome/shell/extensions/dash-to-panel/ < ~/.config/dash-to-panel.dconf; gsettings set org.gnome.desktop.peripherals.touchpad send-events 'enabled'; gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click true; gsettings set org.gnome.desktop.input-sources sources \"[('xkb', 'us'), ('xkb', 'ru')]\"; gsettings set org.gnome.desktop.input-sources xkb-options \"[]\"; gsettings set org.gnome.desktop.wm.keybindings switch-input-source \"['<Super>space', '<Alt>Shift_L', '<Shift>Alt_L']\""
+Exec=sh -c "gnome-extensions enable spen-indicator@gts7xl; gnome-extensions enable usb-mode@gts7xl; gnome-extensions enable dash-to-panel@https://github.com; [ -f ~/.config/dash-to-panel.dconf ] && dconf load /org/gnome/shell/extensions/dash-to-panel/ < ~/.config/dash-to-panel.dconf; gsettings set org.gnome.desktop.peripherals.touchpad send-events 'enabled'; gsettings set org.gnome.desktop.peripherals.touchpad tap-to-click true; gsettings set org.gnome.desktop.input-sources sources \"[('xkb', 'us'), ('xkb', 'ru')]\"; gsettings set org.gnome.desktop.input-sources xkb-options \"[]\"; gsettings set org.gnome.desktop.wm.keybindings switch-input-source \"['<Super>space', '<Alt>Shift_L', '<Shift>Alt_L']\""
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
