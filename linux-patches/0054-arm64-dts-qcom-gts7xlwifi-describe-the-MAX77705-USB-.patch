@@ -63,7 +63,7 @@ index 015b894db..c03f7f306 100644
 +						PDO_FIXED_HIGHER_CAP |
 +						PDO_FIXED_USB_COMM |
 +						PDO_FIXED_DATA_SWAP)
-+				     PDO_FIXED(9000, 1650, 0)>;
++				     PDO_FIXED(9000, 2000, 0)>;
 +			op-sink-microwatt = <14850000>;
 +
 +			ports {

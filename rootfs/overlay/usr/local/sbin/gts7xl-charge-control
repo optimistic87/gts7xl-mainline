@@ -71,7 +71,7 @@ def main():
                 if idx:
                     setlim(500000); time.sleep(0.5); req(f,idx)
                     if caps(f)[0]==idx:
-                        setlim(1650000,2650000); fast=True; log('9V')
+                        p_ma=min((v&0x3ff)*10,2000); setlim(p_ma*1000, 3000000 if p_ma>=2000 else 2650000); fast=True; log('9V')
                     else:
                         setlim(SAFE); log('9V refused'); retry=time.monotonic()+60
         was=online
