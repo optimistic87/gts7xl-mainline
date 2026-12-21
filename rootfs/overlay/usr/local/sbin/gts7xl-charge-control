@@ -126,7 +126,19 @@ def kernel_pd():
         if not online:
             if was: set_cc(SAFE//1000); log('unplugged')
             cur=None; was=online; time.sleep(3); continue
-        full=FULL if mv>=9000 else SAFE//1000
+        if mv>=9000:
+            try:
+                uc_ma = int(rs(UC+'current_max')) // 1000
+            except OSError:
+                uc_ma = 1650
+            in_ma = min(uc_ma, 2000) if uc_ma >= 2000 else 1650
+            try:
+                open(CH+'input_current_limit','w').write(str(in_ma*1000))
+            except OSError:
+                pass
+            full = 3000 if in_ma >= 2000 else FULL
+        else:
+            full = SAFE//1000
         want=th.limit(b,c,full)
         # Down at once, up in steps: no hunting around a threshold
         new=want if cur is None or want<cur else min(want,cur+STEP_UP)
