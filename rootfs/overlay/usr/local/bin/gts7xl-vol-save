@@ -1,10 +1,61 @@
-#!/bin/sh
-STATE="/var/lib/gts7xl-audio/speakers-volume"
-save_vol() {
-    v=$(pactl get-sink-volume speakers 2>/dev/null | grep -oE '[0-9]+%' | head -n1 | tr -d '%')
-    [ -n "$v" ] && [ "$v" -ge 0 ] && [ "$v" -le 100 ] && echo "$v" > "$STATE"
-}
-save_vol
-pactl subscribe 2>/dev/null | grep --line-buffered "Event 'change' on sink" | while read -r _; do
-    save_vol
-done
+#!/usr/bin/env python3
+import os, re, subprocess, time
+
+DIR = "/var/lib/gts7xl-audio"
+os.makedirs(DIR, exist_ok=True)
+
+def safe_name(sink):
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", sink)
+
+def get_sinks():
+    out = subprocess.getoutput("pactl list short sinks 2>/dev/null")
+    sinks = []
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            sinks.append(parts[1])
+    return sinks
+
+def get_vol(sink):
+    out = subprocess.getoutput(f"pactl get-sink-volume {sink} 2>/dev/null")
+    m = re.search(r"(\d+)%", out)
+    if m:
+        v = int(m.group(1))
+        if 0 <= v <= 100:
+            return v
+    return None
+
+def save_all():
+    for s in get_sinks():
+        v = get_vol(s)
+        if v is not None:
+            try:
+                with open(os.path.join(DIR, f"vol-{safe_name(s)}"), "w") as f:
+                    f.write(str(v))
+                if s == "speakers":
+                    with open(os.path.join(DIR, "speakers-volume"), "w") as f:
+                        f.write(str(v))
+            except OSError:
+                pass
+
+def restore_new():
+    time.sleep(0.4)
+    for s in get_sinks():
+        if s == "speakers":
+            continue
+        p = os.path.join(DIR, f"vol-{safe_name(s)}")
+        if os.path.exists(p):
+            try:
+                v = int(open(p).read().strip())
+                if 0 <= v <= 100:
+                    subprocess.run(["pactl", "set-sink-volume", s, f"{v}%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, ValueError):
+                pass
+
+save_all()
+proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+for line in proc.stdout:
+    if "Event 'new' on sink" in line:
+        restore_new()
+    elif "Event 'change' on sink" in line:
+        save_all()
