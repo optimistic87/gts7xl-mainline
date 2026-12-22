@@ -6,5 +6,16 @@ simultaneous DSI command-mode and DisplayPort commits recover on
 the next frame instead of deadlocking permanently.
 
 ---
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-22 20:32:56.763948377 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-22 20:32:56.824422276 +0000
+@@ -659,6 +659,8 @@
+ 	if (ret == -ETIMEDOUT) {
+ 		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
+ 		ret = -EINVAL;
++		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
++		ret = 0;
+ 	} else if (!ret)
+ 		ret = 0;
+ 
 -- 
 2.56.0
