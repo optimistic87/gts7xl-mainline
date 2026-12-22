@@ -64,5 +64,7 @@ pactl list sink-inputs | awk '
   [ -n "$id" ] && pactl move-sink-input "$id" speakers 2>/dev/null
 done
 
-pa set-sink-volume speakers 40%
+SAVED_VOL=$(cat /var/lib/gts7xl-audio/speakers-volume 2>/dev/null | tr -cd '0-9')
+[ -n "$SAVED_VOL" ] && [ "$SAVED_VOL" -ge 5 ] && [ "$SAVED_VOL" -le 100 ] || SAVED_VOL=40
+pa set-sink-volume speakers "${SAVED_VOL}%"
 pa set-default-sink speakers
