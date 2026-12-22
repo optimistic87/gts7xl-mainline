@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-switch to external DisplayPort monitor on plug-in (avoids DPU enc35 timeout)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/gts7xl-dp-auto
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
