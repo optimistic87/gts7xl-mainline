@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-switch PipeWire audio sink to HDMI while DP-1 is connected
+After=pipewire-pulse.service graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/gts7xl-hdmi-audio
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
