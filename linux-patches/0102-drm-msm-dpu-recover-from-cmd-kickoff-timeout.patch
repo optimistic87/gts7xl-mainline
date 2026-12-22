@@ -1,4 +1,4 @@
-From: optimistic87 <optimistic87@https://github.com>
+From: optimistic87 <optimistic87@localhost>
 Subject: [PATCH] drm/msm/dpu: recover from single command-mode kickoff timeout
 
 When the internal DSI command-mode panel (enc35) runs alongside an
