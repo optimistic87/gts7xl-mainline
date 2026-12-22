@@ -21,6 +21,15 @@ def hdmi_pcm():
         pass
     return "hw:0,2"
 
+def saved_hdmi_vol():
+    try:
+        v = int(open("/var/lib/gts7xl-audio/vol-hdmi").read().strip())
+        if 0 <= v <= 100:
+            return v
+    except (OSError, ValueError):
+        pass
+    return 80
+
 def move_all_streams(sink):
     out = subprocess.getoutput("pactl list short sink-inputs 2>/dev/null")
     for line in out.splitlines():
@@ -47,12 +56,7 @@ while True:
                 ], capture_output=True, text=True)
                 if res.returncode == 0:
                     mod_id = res.stdout.strip()
-                    try:
-                        hv = int(open("/var/lib/gts7xl-audio/vol-hdmi").read().strip())
-                        hv = hv if 0 <= hv <= 100 else 80
-                    except (OSError, ValueError):
-                        hv = 80
-                    subprocess.run(["pactl", "set-sink-volume", "hdmi", f"{hv}%"], stdout=subprocess.DEVNULL)
+                    subprocess.run(["pactl", "set-sink-volume", "hdmi", f"{saved_hdmi_vol()}%"], stdout=subprocess.DEVNULL)
                     subprocess.run(["pactl", "set-default-sink", "hdmi"], stdout=subprocess.DEVNULL)
                     move_all_streams("hdmi")
                     last = "connected"
