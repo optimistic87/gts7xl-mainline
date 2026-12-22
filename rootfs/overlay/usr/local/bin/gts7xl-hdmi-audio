@@ -47,7 +47,12 @@ while True:
                 ], capture_output=True, text=True)
                 if res.returncode == 0:
                     mod_id = res.stdout.strip()
-                    subprocess.run(["pactl", "set-sink-volume", "hdmi", "100%"], stdout=subprocess.DEVNULL)
+                    try:
+                        hv = int(open("/var/lib/gts7xl-audio/vol-hdmi").read().strip())
+                        hv = hv if 0 <= hv <= 100 else 80
+                    except (OSError, ValueError):
+                        hv = 80
+                    subprocess.run(["pactl", "set-sink-volume", "hdmi", f"{hv}%"], stdout=subprocess.DEVNULL)
                     subprocess.run(["pactl", "set-default-sink", "hdmi"], stdout=subprocess.DEVNULL)
                     move_all_streams("hdmi")
                     last = "connected"
