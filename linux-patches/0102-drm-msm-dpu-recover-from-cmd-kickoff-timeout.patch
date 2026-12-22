@@ -1,29 +1,10 @@
 From: optimistic87 <optimistic87@localhost>
 Subject: [PATCH] drm/msm/dpu: recover from single command-mode kickoff timeout
 
-When the internal DSI command-mode panel (enc35) runs alongside an
-external DisplayPort monitor, an occasional missed PP_DONE/TE IRQ leaves
-pending_kickoff_cnt stuck at 1 and causes every subsequent frame to fail
-with -ETIMEDOUT (-110), freezing the compositor.
-
-Reset pending_kickoff_cnt on timeout so the display pipeline recovers on
+Reset pending_kickoff_cnt on single PP_DONE/TE kickoff timeout so
+simultaneous DSI command-mode and DisplayPort commits recover on
 the next frame instead of deadlocking permanently.
 
 ---
- drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c | 2 ++
- 1 file changed, 2 insertions(+)
-
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-@@ -682,6 +682,8 @@ static int _dpu_encoder_phys_cmd_wait_for_idle(
- 				phys_enc->hw_pp->idx - PINGPONG_0,
- 				atomic_read(&phys_enc->pending_kickoff_cnt),
- 				atomic_read(&cmd_enc->pending_wr_ptr_irq_cnt));
-+		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
-+		ret = 0;
- 	}
- 	return ret;
- }
 -- 
 2.56.0
