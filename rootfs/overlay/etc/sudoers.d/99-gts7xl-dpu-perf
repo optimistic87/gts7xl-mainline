@@ -1,0 +1,1 @@
+%wheel ALL=(root) NOPASSWD: /usr/bin/tee /sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode
