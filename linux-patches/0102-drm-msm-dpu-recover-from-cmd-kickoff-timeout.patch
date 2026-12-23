@@ -1,13 +1,13 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: recover from single command-mode kickoff timeout
+Subject: [PATCH] drm/msm/dpu: recover cleanly from single cmd-mode frame timeout
 
-Reset pending_kickoff_cnt on single PP_DONE/TE kickoff timeout so
-simultaneous DSI command-mode and DisplayPort commits recover on
-the next frame instead of deadlocking permanently.
+When DSI command-mode (enc35) runs alongside DisplayPort, avoid
+deadlocking the CRTC on a single missed TE/PP_DONE IRQ and skip
+the blocking msm_disp_snapshot_state() dump.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-22 20:32:56.763948377 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-22 20:32:56.824422276 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 10:50:36.038576733 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 10:50:37.160224433 +0000
 @@ -659,6 +659,8 @@
  	if (ret == -ETIMEDOUT) {
  		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
@@ -17,5 +17,21 @@ the next frame instead of deadlocking permanently.
  	} else if (!ret)
  		ret = 0;
  
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 10:50:37.118434893 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 10:50:37.160428156 +0000
+@@ -2729,10 +2729,10 @@
+ 
+ 	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
+ 
+-	if (atomic_inc_return(&dpu_enc->frame_done_timeout_cnt) == 1)
+-		msm_disp_snapshot_state(drm_enc->dev);
++	atomic_inc(&dpu_enc->frame_done_timeout_cnt);
++	dpu_enc->frame_busy_mask[0] = 0;
+ 
+-	event = DPU_ENCODER_FRAME_EVENT_ERROR;
++	event = DPU_ENCODER_FRAME_EVENT_DONE;
+ 	trace_dpu_enc_frame_done_timeout(DRMID(drm_enc), event);
+ 	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
+ }
 -- 
 2.56.0
