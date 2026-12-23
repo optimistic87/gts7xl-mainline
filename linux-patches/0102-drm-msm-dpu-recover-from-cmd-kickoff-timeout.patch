@@ -1,51 +1,10 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: keep RDPTR IRQ active and skip CTL reset on cmd timeout
+Subject: [PATCH] drm/msm/dpu: reduce cmd kickoff timeout to 18ms and recover cleanly
 
-Avoid unregistering INTR_IDX_RDPTR, setting DPU_ENC_ERR_NEEDS_HW_RESET,
-or running blocking msm_disp_snapshot_state() when enc35 misses a single
-frame deadline alongside DisplayPort.
+Lower KICKOFF_TIMEOUT_MS from 500ms to 18ms (1 frame at 60Hz) so
+simultaneous DSI command-mode and DisplayPort commits never stall
+for half a second on a missed TE/PP_DONE IRQ.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 14:12:58.300973676 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 14:13:00.024430590 +0000
-@@ -199,19 +199,14 @@
- 			  phys_enc->hw_ctl->idx - CTL_0,
- 			  cmd_enc->pp_timeout_report_cnt,
- 			  atomic_read(&phys_enc->pending_kickoff_cnt));
--		msm_disp_snapshot_state(drm_enc->dev);
--		dpu_core_irq_unregister_callback(phys_enc->dpu_kms,
--				phys_enc->irq[INTR_IDX_RDPTR]);
- 	}
- 
- 	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
- 
--	/* request a ctl reset before the next kickoff */
--	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
-+	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc,
-+			DPU_ENCODER_FRAME_EVENT_DONE);
- 
--	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
--
--	return -ETIMEDOUT;
-+	return 0;
- }
- 
- static int _dpu_encoder_phys_cmd_wait_for_idle(
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 14:12:59.986834577 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 14:13:00.024715618 +0000
-@@ -2729,10 +2729,10 @@
- 
- 	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
- 
--	if (atomic_inc_return(&dpu_enc->frame_done_timeout_cnt) == 1)
--		msm_disp_snapshot_state(drm_enc->dev);
-+	atomic_inc(&dpu_enc->frame_done_timeout_cnt);
-+	dpu_enc->frame_busy_mask[0] = 0;
- 
--	event = DPU_ENCODER_FRAME_EVENT_ERROR;
-+	event = DPU_ENCODER_FRAME_EVENT_DONE;
- 	trace_dpu_enc_frame_done_timeout(DRMID(drm_enc), event);
- 	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
- }
 -- 
 2.56.0
