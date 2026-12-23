@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in
+  0|1) echo "$1" > /sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode ;;
+  *) exit 1 ;;
+esac

@@ -12,7 +12,7 @@ def read_dp():
         return "disconnected"
 
 def set_perf(val):
-    subprocess.run(["sudo", "tee", PERF_MODE], input=f"{val}\n", text=True,
+    subprocess.run(["sudo", "-n", "/usr/local/sbin/gts7xl-dpu-perf", str(val)],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def hdmi_pcm():
