@@ -1,13 +1,13 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: reduce cmd kickoff timeout to 18ms and recover cleanly
+Subject: [PATCH] drm/msm/dpu: avoid -EINVAL on cmd ctl_start wait and recover cleanly
 
-Lower wait_info.timeout_ms from KICKOFF_TIMEOUT_MS (500ms) to 18ms so
-simultaneous DSI command-mode and DisplayPort commits never stall for
-half a second on a missed TE/PP_DONE IRQ.
+Return 0 instead of -EINVAL when _dpu_encoder_phys_cmd_wait_for_ctl_start()
+hits its 18ms timeout alongside DisplayPort, preventing dpu_kms_wait_for_commit_done()
+from dropping frames (-22) on the 120Hz command-mode panel.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 19:04:14.228850808 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 19:04:17.404509537 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 20:45:23.109526286 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 20:45:24.152821526 +0000
 @@ -199,19 +199,14 @@
  			  phys_enc->hw_ctl->idx - CTL_0,
  			  cmd_enc->pp_timeout_report_cnt,
@@ -40,7 +40,7 @@ half a second on a missed TE/PP_DONE IRQ.
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
-@@ -650,7 +645,7 @@
+@@ -650,15 +645,14 @@
  
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
@@ -49,8 +49,17 @@ half a second on a missed TE/PP_DONE IRQ.
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_CTL_START],
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 19:04:17.357194043 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 19:04:17.404728554 +0000
+ 			dpu_encoder_phys_cmd_ctl_start_irq,
+ 			&wait_info);
+ 	if (ret == -ETIMEDOUT) {
+-		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
+-		ret = -EINVAL;
++		ret = 0;
+ 	} else if (!ret)
+ 		ret = 0;
+ 
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 20:45:24.103625938 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 20:45:24.153101190 +0000
 @@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");

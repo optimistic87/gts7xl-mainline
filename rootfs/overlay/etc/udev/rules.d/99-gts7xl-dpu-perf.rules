@@ -1,0 +1,1 @@
+SUBSYSTEM=="drm", ACTION=="change", ENV{HOTPLUG}=="1", RUN+="/bin/sh -c 'grep -qx connected /sys/class/drm/card2-DP-1/status 2>/dev/null && echo 1 > /sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode || echo 0 > /sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode'"
