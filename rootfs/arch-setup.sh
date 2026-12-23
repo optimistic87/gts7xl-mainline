@@ -187,6 +187,7 @@ mkdir -p /etc/udev/rules.d; ln -sf /dev/null /etc/udev/rules.d/90-alsa-restore.r
 cp -a /etc/skel/.local "/home/$NEW_USER/"
 chown -R "$NEW_USER:$NEW_USER" "/home/$NEW_USER"
 dconf update
+chmod 0440 /etc/sudoers.d/99-gts7xl-dpu-perf 2>/dev/null || true
 if [ -f /tmp/linux-gts7xl.pkg.tar.gz ]; then
 	# Inside a chroot the hook leaves the boot partition alone (the running image is this build's)
 	GTS7XL_NO_BOOT_WRITE=1 pacman -U --noconfirm /tmp/linux-gts7xl.pkg.tar.gz
