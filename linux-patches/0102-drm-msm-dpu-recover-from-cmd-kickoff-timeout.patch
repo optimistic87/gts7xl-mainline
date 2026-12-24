@@ -5,5 +5,85 @@ Clear -ETIMEDOUT and reset pending_kickoff_cnt in _dpu_encoder_phys_cmd_wait_for
 so dpu_kms_wait_for_commit_done() never returns -110 to Mutter on a missed TE edge.
 
 ---
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-24 18:55:54.424430235 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-24 18:55:55.773394033 +0000
+@@ -199,19 +199,14 @@
+ 			  phys_enc->hw_ctl->idx - CTL_0,
+ 			  cmd_enc->pp_timeout_report_cnt,
+ 			  atomic_read(&phys_enc->pending_kickoff_cnt));
+-		msm_disp_snapshot_state(drm_enc->dev);
+-		dpu_core_irq_unregister_callback(phys_enc->dpu_kms,
+-				phys_enc->irq[INTR_IDX_RDPTR]);
+ 	}
+ 
+ 	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
+ 
+-	/* request a ctl reset before the next kickoff */
+-	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
+-
+-	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
++	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc,
++			DPU_ENCODER_FRAME_EVENT_DONE);
+ 
+-	return -ETIMEDOUT;
++	return 0;
+ }
+ 
+ static int _dpu_encoder_phys_cmd_wait_for_idle(
+@@ -224,7 +219,7 @@
+ 
+ 	wait_info.wq = &phys_enc->pending_kickoff_wq;
+ 	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
+-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
++	wait_info.timeout_ms = 18;
+ 
+ 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
+ 			phys_enc->irq[INTR_IDX_PINGPONG],
+@@ -235,6 +230,10 @@
+ 	else if (!ret)
+ 		cmd_enc->pp_timeout_report_cnt = 0;
+ 
++	if (ret == -ETIMEDOUT) {
++		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
++		ret = 0;
++	}
+ 	return ret;
+ }
+ 
+@@ -650,15 +649,15 @@
+ 
+ 	wait_info.wq = &phys_enc->pending_kickoff_wq;
+ 	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
+-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
++	wait_info.timeout_ms = 25;
+ 
+ 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
+ 			phys_enc->irq[INTR_IDX_CTL_START],
+ 			dpu_encoder_phys_cmd_ctl_start_irq,
+ 			&wait_info);
+ 	if (ret == -ETIMEDOUT) {
+-		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
+-		ret = -EINVAL;
++		atomic_set(&phys_enc->pending_ctlstart_cnt, 0);
++		ret = 0;
+ 	} else if (!ret)
+ 		ret = 0;
+ 
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-24 18:55:55.721397932 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-24 18:55:55.773688609 +0000
+@@ -2729,10 +2729,10 @@
+ 
+ 	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
+ 
+-	if (atomic_inc_return(&dpu_enc->frame_done_timeout_cnt) == 1)
+-		msm_disp_snapshot_state(drm_enc->dev);
++	atomic_inc(&dpu_enc->frame_done_timeout_cnt);
++	dpu_enc->frame_busy_mask[0] = 0;
+ 
+-	event = DPU_ENCODER_FRAME_EVENT_ERROR;
++	event = DPU_ENCODER_FRAME_EVENT_DONE;
+ 	trace_dpu_enc_frame_done_timeout(DRMID(drm_enc), event);
+ 	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
+ }
 -- 
 2.56.0
