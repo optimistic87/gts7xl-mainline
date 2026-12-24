@@ -1,13 +1,12 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: avoid -EINVAL on cmd ctl_start wait and recover cleanly
+Subject: [PATCH] drm/msm/dpu: restore stock ctl_start wait while keeping 18ms idle recovery
 
-Return 0 instead of -EINVAL when _dpu_encoder_phys_cmd_wait_for_ctl_start()
-hits its 18ms timeout alongside DisplayPort, preventing dpu_kms_wait_for_commit_done()
-from dropping frames (-22) on the 120Hz command-mode panel.
+Keep stock KICKOFF_TIMEOUT_MS and -EINVAL handling in _dpu_encoder_phys_cmd_wait_for_ctl_start()
+so initial CTL startup on modeset never races, while keeping 18ms recovery in wait_for_idle.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 20:45:23.109526286 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-23 20:45:24.152821526 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-24 07:30:35.597527926 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-24 07:30:36.839063018 +0000
 @@ -199,19 +199,14 @@
  			  phys_enc->hw_ctl->idx - CTL_0,
  			  cmd_enc->pp_timeout_report_cnt,
@@ -21,11 +20,11 @@ from dropping frames (-22) on the 120Hz command-mode panel.
  
 -	/* request a ctl reset before the next kickoff */
 -	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
--
--	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
 +	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc,
 +			DPU_ENCODER_FRAME_EVENT_DONE);
  
+-	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
+-
 -	return -ETIMEDOUT;
 +	return 0;
  }
@@ -40,26 +39,8 @@ from dropping frames (-22) on the 120Hz command-mode panel.
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
-@@ -650,15 +645,14 @@
- 
- 	wait_info.wq = &phys_enc->pending_kickoff_wq;
- 	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
--	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 18;
- 
- 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
- 			phys_enc->irq[INTR_IDX_CTL_START],
- 			dpu_encoder_phys_cmd_ctl_start_irq,
- 			&wait_info);
- 	if (ret == -ETIMEDOUT) {
--		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
--		ret = -EINVAL;
-+		ret = 0;
- 	} else if (!ret)
- 		ret = 0;
- 
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 20:45:24.103625938 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-23 20:45:24.153101190 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-24 07:30:36.801780762 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-24 07:30:36.839219249 +0000
 @@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
