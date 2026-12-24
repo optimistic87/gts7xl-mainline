@@ -1,0 +1,12 @@
+[Unit]
+Description=S Pen button + screen swipe/double-tap gestures
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/gts7xl-pen-screen-gestures
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
