@@ -18,8 +18,8 @@ so dpu_kms_wait_for_commit_done() never returns -110 to Mutter on a missed TE ed
  
  	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
  
--	/* request a ctl reset before the next kickoff */
--	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
+ 	/* request a ctl reset before the next kickoff */
+ 	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
 -
 -	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
 +	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc,
