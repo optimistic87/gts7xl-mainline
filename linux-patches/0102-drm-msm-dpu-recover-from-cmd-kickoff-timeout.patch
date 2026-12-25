@@ -35,7 +35,7 @@ so dpu_kms_wait_for_commit_done() never returns -110 to Mutter on a missed TE ed
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 18;
++	wait_info.timeout_ms = 65;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
@@ -55,7 +55,7 @@ so dpu_kms_wait_for_commit_done() never returns -110 to Mutter on a missed TE ed
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 25;
++	wait_info.timeout_ms = 65;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_CTL_START],
