@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 /*
  * Stage 1 of the Tab S7+ installer: choose a Wi-Fi network by touch. Also the
- * power-on password screen for encrypted data and the rescue menu.
+ * power-on password screen for encrypted data, the rescue menu and the
+ * charging screen of a powered-off tablet.
  * Draws on the firmware framebuffer, reads the touchscreen, drives wpa_supplicant.
  */
 #include <dirent.h>
@@ -13,7 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <poll.h>
 #include <sys/mman.h>
+#include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -48,6 +51,9 @@ static int fb_size;
 static int drm_fd = -1;
 static unsigned char *scanout;
 static unsigned int fb_id;
+/* Kept to switch the panel off and back on in charger mode */
+static struct drm_mode_crtc crtc_on;
+static unsigned int crtc_conn;
 
 /* Drawing happens in private memory; only finished pictures reach the screen */
 static void flush_frame(void)
@@ -194,6 +200,7 @@ static int setup_card(const char *path)
 					    .crtc_id = crtcs[0], .fb_id = fc.fb_id, .mode_valid = 1, .mode = *m };
 		if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &sc))
 			goto fail;
+		crtc_conn = conns[i]; crtc_on = sc;
 		drm_fd = fd; fb_id = fc.fb_id;
 		fbw = cr.width; fbh = cr.height; stride = cr.pitch;
 		return 1;
@@ -1208,6 +1215,550 @@ static void join(int i, const char *pw)
 	}
 }
 
+/*
+ * Charger mode: the bootloader started us because a charger was plugged into the
+ * powered-off tablet (androidboot.mode=charger). Show the charge, keep the
+ * thermal limits of gts7xl-charge-control, power off when the charger goes away,
+ * start the system when power is held.
+ */
+#define PS "/sys/class/power_supply/"
+#define BAT PS "max170xx_battery/"
+#define CHG PS "max77705-charger/"
+#define USBC PS "max77705-usbc/"
+#define DCHG PS "pca9468-charger/"
+
+static long read_long(const char *path, long def)
+{
+	char b[32];
+	FILE *f = fopen(path, "r");
+	long v = def;
+
+	if (f) {
+		if (fgets(b, sizeof(b), f))
+			v = strtol(b, NULL, 10);
+		fclose(f);
+	}
+	return v;
+}
+
+static void read_str(const char *path, char *out, int max)
+{
+	FILE *f = fopen(path, "r");
+
+	out[0] = 0;
+	if (f) {
+		if (fgets(out, max, f))
+			out[strcspn(out, "\n")] = 0;
+		fclose(f);
+	}
+}
+
+static void write_long(const char *path, long v)
+{
+	FILE *f = fopen(path, "w");
+
+	if (f) {
+		fprintf(f, "%ld", v);
+		fclose(f);
+	}
+}
+
+/* Temperature of a thermal zone by type, in C; -100 when it is missing */
+static double zone_temp(const char *type)
+{
+	for (int i = 0; i < 64; i++) {
+		char p[64], t[32];
+		snprintf(p, sizeof(p), "/sys/class/thermal/thermal_zone%d/type", i);
+		read_str(p, t, sizeof(t));
+		if (!t[0])
+			continue;
+		if (!strcmp(t, type)) {
+			snprintf(p, sizeof(p), "/sys/class/thermal/thermal_zone%d/temp", i);
+			long v = read_long(p, -100000);
+			return v / 1000.0;
+		}
+	}
+	return -100;
+}
+
+static void text_big(int x, int y, const char *s, unsigned c, int sc)
+{
+	for (; *s; s++, x += 8 * sc) {
+		const unsigned char *g = font_8x16 + (unsigned char)*s * 16;
+		for (int r = 0; r < 16; r++)
+			for (int b = 0; b < 8; b++)
+				if (g[r] & (0x80 >> b))
+					rect(x + b * sc, y + r * sc, sc, sc, c);
+	}
+}
+
+static void text_center(int y, const char *s, unsigned c, int sc)
+{
+	text_big((fbw - (int)strlen(s) * 8 * sc) / 2, y, s, c, sc);
+}
+
+static int screen_lit = 1;
+
+static void screen(int on)
+{
+	struct drm_mode_crtc c = { .crtc_id = crtc_on.crtc_id };
+
+	if (on == screen_lit)
+		return;
+	if (on) {
+		c = crtc_on;
+		c.set_connectors_ptr = (unsigned long)&crtc_conn;
+	}
+	if (!ioctl(drm_fd, DRM_IOCTL_MODE_SETCRTC, &c))
+		screen_lit = on;
+}
+
+static int pwr_fd[4], npwr;
+
+static void open_power_keys(void)
+{
+	for (int i = 0; i < 32 && npwr < 4; i++) {
+		char p[40];
+		unsigned char bits[KEY_MAX / 8 + 1] = { 0 };
+		snprintf(p, sizeof(p), "/dev/input/event%d", i);
+		int fd = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+		if (fd < 0)
+			continue;
+		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0 &&
+		    (bits[KEY_POWER / 8] & (1 << (KEY_POWER % 8))))
+			pwr_fd[npwr++] = fd;
+		else
+			close(fd);
+	}
+}
+
+static double now_s(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return t.tv_sec + t.tv_nsec / 1e9;
+}
+
+/* Thermal limits as in gts7xl-charge-control (Samsung's sec-battery values) */
+static int thermal_stopped;
+
+static int ramp(double t, double full_at, double floor_at, int full)
+{
+	if (t <= full_at)
+		return full;
+	if (t >= floor_at)
+		return 500;
+	return full - (int)((full - 500) * (t - full_at) / (floor_at - full_at));
+}
+
+static int charge_limit(double b, double c, int full)
+{
+	if (b < -50 || c < -50)
+		return 500;
+	if (thermal_stopped) {
+		if (b <= 48 && c <= 77 && b >= 2)
+			thermal_stopped = 0;
+	} else if (b >= 50 || c >= 80 || b < 0) {
+		thermal_stopped = 1;
+	}
+	if (thermal_stopped)
+		return 0;
+	int lim = ramp(b, 38, 45, full), l2 = ramp(c, 60, 75, full);
+	if (l2 < lim)
+		lim = l2;
+	if (b < 15 && lim > 1000)
+		lim = 1000;
+	return lim;
+}
+
+static void kmsg(const char *m)
+{
+	FILE *f = fopen("/dev/kmsg", "w");
+
+	if (f) {
+		fprintf(f, "gts7xl-charger: %s\n", m);
+		fclose(f);
+	}
+}
+
+/* TrueType text for the charging screen; the bitmap font stands in without it */
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "stb_truetype.h"
+
+static stbtt_fontinfo ttf;
+static int ttf_ok = -1;
+
+static int ttf_load(void)
+{
+	static const char *const paths[] = { "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+					     "/s1/usr/share/fonts/dejavu/DejaVuSans.ttf",
+					     "/usr/share/fonts/TTF/DejaVuSans.ttf" };
+	if (ttf_ok >= 0)
+		return ttf_ok;
+	ttf_ok = 0;
+	for (unsigned i = 0; i < sizeof(paths) / sizeof(*paths) && !ttf_ok; i++) {
+		FILE *f = fopen(paths[i], "rb");
+		if (!f)
+			continue;
+		fseek(f, 0, SEEK_END);
+		long n = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		unsigned char *d = malloc(n);
+		if (d && fread(d, 1, n, f) == (size_t)n && stbtt_InitFont(&ttf, d, 0))
+			ttf_ok = 1;
+		fclose(f);
+	}
+	return ttf_ok;
+}
+
+static void blend(int x, int y, unsigned c, int a)
+{
+	if (x < 0 || y < 0 || x >= fbw || y >= fbh || a <= 0)
+		return;
+	unsigned *p = (unsigned *)(fb + y * stride) + x;
+	if (a >= 255) {
+		*p = c;
+		return;
+	}
+	unsigned o = *p, r = 0;
+	for (int sh = 0; sh < 24; sh += 8)
+		r |= ((((o >> sh) & 255) * (255 - a) + ((c >> sh) & 255) * a) / 255) << sh;
+	*p = r;
+}
+
+/* Width of s at pixel height px */
+static int ttf_width(const char *s, float px)
+{
+	float sc = stbtt_ScaleForPixelHeight(&ttf, px), w = 0;
+	for (; *s; s++) {
+		int adv, lsb;
+		stbtt_GetCodepointHMetrics(&ttf, (unsigned char)*s, &adv, &lsb);
+		w += adv * sc;
+		if (s[1])
+			w += stbtt_GetCodepointKernAdvance(&ttf, (unsigned char)s[0], (unsigned char)s[1]) * sc;
+	}
+	return (int)w;
+}
+
+/* Draw s with its baseline at y; returns the x after the last glyph */
+static int ttf_text(int x, int y, const char *s, float px, unsigned c)
+{
+	float sc = stbtt_ScaleForPixelHeight(&ttf, px), fx = x;
+	for (; *s; s++) {
+		int adv, lsb, w = 0, h = 0, xo = 0, yo = 0;
+		stbtt_GetCodepointHMetrics(&ttf, (unsigned char)*s, &adv, &lsb);
+		unsigned char *bm = stbtt_GetCodepointBitmapSubpixel(&ttf, sc, sc, fx - (int)fx, 0, (unsigned char)*s, &w, &h, &xo, &yo);
+		for (int j = 0; bm && j < h; j++)
+			for (int i = 0; i < w; i++)
+				blend((int)fx + xo + i, y + yo + j, c, bm[j * w + i]);
+		stbtt_FreeBitmap(bm, NULL);
+		fx += adv * sc;
+		if (s[1])
+			fx += stbtt_GetCodepointKernAdvance(&ttf, (unsigned char)s[0], (unsigned char)s[1]) * sc;
+	}
+	return (int)fx;
+}
+
+static void ttf_center(int y, const char *s, float px, unsigned c)
+{
+	ttf_text((fbw - ttf_width(s, px)) / 2, y, s, px, c);
+}
+
+/*
+ * The stock charging ring (/system/media/charging_vi_level*.spi, measured from
+ * the frames): a gradient arc in the speed colour with a round head, fading over
+ * 330 degrees into the grey track, turning clockwise. Same place and size as the
+ * bootloader's charging icon (r 144..176 at 2800x1752), so the screens join up.
+ */
+static const unsigned char ring_fade[24] = {	/* 15 degree steps behind the head, /255 */
+	255, 252, 250, 250, 245, 242, 240, 227, 224, 214, 196, 186,
+	173, 163, 140, 117, 99, 69, 43, 33, 18, 13, 0, 0 };
+#define TRACK_GREY 0x6c6c6c
+
+static unsigned mix(unsigned a, unsigned b, int t)	/* t/255 of b over a */
+{
+	unsigned r = 0;
+	for (int sh = 0; sh < 24; sh += 8)
+		r |= ((((a >> sh) & 255) * (255 - t) + ((b >> sh) & 255) * t) / 255) << sh;
+	return r;
+}
+
+static void spin_ring(int cx, int cy, float ri, float ro, float head, unsigned col)
+{
+	const float pi2 = 2 * 3.14159265f, mid = (ri + ro) / 2, half = (ro - ri) / 2;
+	float hx = cx + mid * __builtin_sinf(head), hy = cy - mid * __builtin_cosf(head);
+	int ext = (int)ro + 2;
+
+	for (int y = cy - ext; y <= cy + ext; y++)
+		for (int x = cx - ext; x <= cx + ext; x++) {
+			float dx = x - cx + 0.5f, dy = y - cy + 0.5f;
+			float d = __builtin_sqrtf(dx * dx + dy * dy);
+			float cov = half - __builtin_fabsf(d - mid) + 0.5f;
+			/* Round head: a disc at the end of the coloured arc */
+			float ex = x + 0.5f - hx, ey = y + 0.5f - hy;
+			float cap = half - __builtin_sqrtf(ex * ex + ey * ey) + 0.5f;
+			if (cov <= 0 && cap <= 0)
+				continue;
+			float ang = __builtin_atan2f(dx, -dy);
+			float behind = head - ang;	/* how far behind the head, 0..2pi */
+			while (behind < 0)
+				behind += pi2;
+			while (behind >= pi2)
+				behind -= pi2;
+			float f = behind / pi2 * 24;
+			int i = (int)f, t = i >= 23 ? 0 : ring_fade[i] + (int)((ring_fade[i + 1] - ring_fade[i]) * (f - i));
+			unsigned c = mix(TRACK_GREY, col, t);
+			float a = cov;
+			if (cap > a) {
+				a = cap;
+				c = col;
+			}
+			blend(x, y, c, a >= 1 ? 255 : (int)(a * 255));
+		}
+}
+
+/* Lightning bolt, as on the stock fast-charging screen: a polygon, 4x4 supersampled */
+static void bolt(int cx, int cy, int h, unsigned c)
+{
+	static const float px[] = { 0.62f, 0.10f, 0.44f, 0.32f, 0.88f, 0.54f };
+	static const float py[] = { 0.00f, 0.58f, 0.58f, 1.00f, 0.40f, 0.40f };
+	int w = h * 0.9f, x0 = cx - w / 2, y0 = cy - h / 2;
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			int hits = 0;
+			for (int sy = 0; sy < 4; sy++)
+				for (int sx = 0; sx < 4; sx++) {
+					float fx = (x + (sx + 0.5f) / 4) / h, fy = (y + (sy + 0.5f) / 4) / h;
+					int in = 0;
+					for (int i = 0, j = 5; i < 6; j = i++)
+						if ((py[i] > fy) != (py[j] > fy) &&
+						    fx < (px[j] - px[i]) * (fy - py[i]) / (py[j] - py[i]) + px[i])
+							in = !in;
+					hits += in;
+				}
+			blend(x0 + x, y0 + y, c, hits * 255 / 16);
+		}
+}
+
+#ifndef CHARGER_GRID
+#define CHARGER_GRID 0
+#endif
+#define GREY 0x9a9a9a
+/* Speed colours of the stock levels 1-3: normal, fast (9 V PD), super fast (PPS) */
+static const unsigned speed_col[3] = { 0x4acc60, 0x0ccca7, 0x0bafcb };
+
+static int ring_cx, ring_cy, ring_ri, ring_ro, ring_mode;
+
+
+/* Head angle of the turning ring at time t: one turn every 1.4 s */
+static float ring_head(double t)
+{
+	return (float)(t / 1.4 - (long)(t / 1.4)) * 2 * 3.14159265f;
+}
+
+/* One animation step: only the ring's box is redrawn and sent */
+static void charger_frame(double t)
+{
+	int x0 = ring_cx - ring_ro - 2, y0 = ring_cy - ring_ro - 2, n = 2 * ring_ro + 5;
+	float head = ring_head(t);
+
+	/* Clear the ring band only, the number inside stays */
+	for (int y = y0; y < y0 + n; y++)
+		for (int x = x0; x < x0 + n; x++) {
+			float dx = x - ring_cx + 0.5f, dy = y - ring_cy + 0.5f, d = __builtin_sqrtf(dx * dx + dy * dy);
+			if (d > ring_ri - 3 && x >= 0 && y >= 0 && x < fbw && y < fbh)
+				((unsigned *)(fb + y * stride))[x] = 0;
+		}
+	spin_ring(ring_cx, ring_cy, ring_ri, ring_ro, head, speed_col[ring_mode]);
+	for (int y = y0 < 0 ? 0 : y0; y < y0 + n && y < fbh; y++)
+		memcpy(scanout + y * stride + x0 * 4, fb + y * stride + x0 * 4, n * 4);
+	flush_frame();
+}
+
+/* mode: 0 normal, 1 fast (9 V PD), 2 super fast (PPS direct charging) */
+static void draw_charger(int pct, const char *status, long ma, long mv, double bt, int mode, const char *note)
+{
+	char l[96];
+	int full = !strcmp(status, "Full") || pct >= 100;
+
+	rect(0, 0, fbw, fbh, 0);
+	if (!ttf_load()) {
+		/* No font: the plain screen */
+		snprintf(l, sizeof(l), pct < 0 ? "--%%" : "%d%%", pct);
+		text_center(fbh / 2 - 300, l, FG, 14);
+		snprintf(l, sizeof(l), "%s %.2f A  %.2f V  %.0f C", full ? "Charged" : "Charging", ma / 1000.0, mv / 1000.0, bt);
+		text_center(fbh / 2, l, 0xc0c0c0, 4);
+		text_center(fbh - 200, note ? note : "Hold the power key to start", 0x808080, 3);
+		goto done;
+	}
+	/* The bootloader's icon geometry, scaled from its 2800 px wide layout */
+	float sc = (fbw > fbh ? fbw : fbh) / 2800.0f;
+	int cx = fbw / 2, cy = fbh / 2;
+	ring_cx = cx; ring_cy = cy; ring_ri = (int)(144 * sc); ring_ro = (int)(176 * sc);
+	ring_mode = mode > 2 ? 2 : mode < 0 ? 0 : mode;
+	/* Where the animation is now, so the full redraw does not make it jump */
+	spin_ring(cx, cy, ring_ri, ring_ro, ring_head(now_s()), speed_col[ring_mode]);
+
+	/* Percentage in the ring, the sign smaller like the stock digits */
+	char num[8];
+	snprintf(num, sizeof(num), pct < 0 ? "--" : "%d", pct);
+	float big = 120 * sc, small = 54 * sc;
+	int wn = ttf_width(num, big), wp = ttf_width("%", small), x = cx - (wn + wp) / 2, base = cy + (int)(big * 0.36f);
+	x = ttf_text(x, base, num, big, FG);
+	ttf_text(x + 4, base, "%", small, FG);
+
+	int y = cy + ring_ro + (int)(110 * sc);
+	if (mv <= 0)
+		snprintf(l, sizeof(l), "Reading the battery...");
+	else if (full)
+		snprintf(l, sizeof(l), "Fully charged");
+	else if (ma > 0)
+		snprintf(l, sizeof(l), "%s", mode == 2 ? "Super fast charging" : mode ? "Fast charging" : "Charging");
+	else
+		snprintf(l, sizeof(l), "%s", status[0] ? status : "Not charging");
+	float tp = 52 * sc;
+	if (mode && !full && ma > 0) {
+		int w = ttf_width(l, tp);
+		bolt((fbw - w) / 2 - (int)(tp * 0.75f), y - (int)(tp * 0.36f), (int)tp, speed_col[ring_mode]);
+		ttf_text((fbw - w) / 2 + (int)(tp * 0.15f), y, l, tp, FG);
+	} else {
+		ttf_center(y, l, tp, FG);
+	}
+	if (mv > 0) {
+		snprintf(l, sizeof(l), "%.2f A   %.2f V   %.0f\xb0" "C", ma / 1000.0, mv / 1000.0, bt);
+		ttf_center(y + (int)(80 * sc), l, 38 * sc, GREY);
+	}
+	ttf_center(fbh - (int)(90 * sc), note ? note : "Hold the power key to start", 36 * sc, 0x707070);
+	if (getenv("S1UI_GRID") || !access("/s1/grid", F_OK) || CHARGER_GRID) {
+		/* Measuring aid: grid in panel pixels, labelled every 500 */
+		for (int gx = 0; gx < fbw; gx += 100)
+			for (int gy = 0; gy < fbh; gy++)
+				blend(gx, gy, gx % 500 ? 0x303030 : 0x806000, 255);
+		for (int gy = 0; gy < fbh; gy += 100)
+			for (int gx = 0; gx < fbw; gx++)
+				blend(gx, gy, gy % 500 ? 0x303030 : 0x806000, 255);
+		for (int g = 0; g < fbw || g < fbh; g += 500) {
+			char t[16];
+			snprintf(t, sizeof(t), "%d", g);
+			if (g < fbw)
+				ttf_text(g + 6, 40, t, 32, 0xc09000);
+			if (g < fbh && g)
+				ttf_text(6, g - 8, t, 32, 0xc09000);
+		}
+		rect(cx - 60, cy, 121, 3, 0xff4040);
+		rect(cx, cy - 60, 3, 121, 0xff4040);
+		snprintf(l, sizeof(l), "%dx%d  centre %d,%d  r %d..%d", fbw, fbh, cx, cy, ring_ri, ring_ro);
+		ttf_text(20, fbh - 40, l, 36, 0xc09000);
+	}
+done:
+	present();
+	/* Test aid: S1UI_DUMP=<file> saves each frame as raw XRGB */
+	const char *dump = getenv("S1UI_DUMP");
+	FILE *f = dump ? fopen(dump, "w") : NULL;
+	if (f) {
+		fprintf(f, "%d %d %d\n", fbw, fbh, stride);
+		fwrite(fb, 1, fb_size, f);
+		fclose(f);
+	}
+}
+
+static int charger(void)
+{
+	char status[32];
+	int offline = 0, cur = -1, pressed = 0;
+	double lit_until, press_at = 0, last_log = 0;
+
+	open_fb();
+	open_power_keys();
+	kmsg("started");
+	lit_until = now_s() + 15;
+	for (;;) {
+		int pct = read_long(BAT "capacity", -1);
+		long ma = read_long(BAT "current_now", 0) / 1000, mv = read_long(BAT "voltage_now", 0) / 1000;
+		int online = read_long(USBC "online", 0) == 1 || read_long(CHG "online", 0) == 1;
+		int dc = read_long(DCHG "online", 0) == 1;
+		long vin = read_long(USBC "voltage_now", 5000000) / 1000;
+		double bt = zone_temp("batt-thermal"), ct = zone_temp("chg-thermal");
+		int mode = dc ? 2 : vin >= 9000;
+		read_str(CHG "status", status, sizeof(status));
+
+		/* Charge current: down at once, up in steps (the charger has no off switch) */
+		int want = charge_limit(bt, ct, vin >= 9000 ? 2650 : 900);
+		int next = cur < 0 || want < cur ? want : (want < cur + 100 ? want : cur + 100);
+		if (online && next != cur) {
+			write_long(CHG "constant_charge_current", (next < 100 ? 100 : next) * 1000L);
+			cur = next;
+		}
+		if (now_s() - last_log > 60) {
+			char m[160];
+			snprintf(m, sizeof(m), "%d%% %s %ld mA %ld mV batt %.1f C chg %.1f C in %ld mV cc %d dc %d",
+				 pct, status, ma, mv, bt, ct, vin, cur, dc);
+			kmsg(m);
+			last_log = now_s();
+		}
+
+		/* Charger gone for 3 s: nothing left to do here */
+		offline = online ? 0 : offline + 1;
+		if (offline >= 3) {
+			kmsg("charger removed, powering off");
+			screen(1);
+			draw_charger(pct, status, ma, mv, bt, mode, "Charger removed, powering off");
+			sleep(2);
+			sync();
+			reboot(RB_POWER_OFF);
+		}
+
+		if (now_s() < lit_until) {
+			screen(1);
+			draw_charger(pct, status, ma, mv, bt, mode, thermal_stopped ? "Too hot, charging paused" : NULL);
+		} else {
+			screen(0);
+		}
+
+		/* Power key: a press lights the screen, holding it 1.5 s starts the system */
+		struct pollfd pf[4];
+		for (int i = 0; i < npwr; i++)
+			pf[i] = (struct pollfd){ .fd = pwr_fd[i], .events = POLLIN };
+		double until = now_s() + 1;
+		while (now_s() < until) {
+			int left = (int)((until - now_s()) * 1000) + 1;
+			if (pressed)
+				left = left > 100 ? 100 : left;
+			/* The ring turns while the screen is on */
+			if (screen_lit && left > 33)
+				left = 33;
+			poll(pf, npwr, left);
+			if (screen_lit && now_s() < lit_until)
+				charger_frame(now_s());
+			for (int i = 0; i < npwr; i++) {
+				struct input_event ev;
+				while (read(pwr_fd[i], &ev, sizeof(ev)) == sizeof(ev)) {
+					if (ev.type != EV_KEY || ev.code != KEY_POWER)
+						continue;
+					if (ev.value == 1) {
+						pressed = 1;
+						press_at = now_s();
+						lit_until = now_s() + 15;
+					} else if (ev.value == 0) {
+						pressed = 0;
+					}
+				}
+			}
+			if (pressed && now_s() - press_at >= 1.5) {
+				kmsg("power held, starting the system");
+				screen(1);
+				draw_charger(pct, status, ma, mv, bt, mode, "Starting...");
+				sync();
+				reboot(RB_AUTOBOOT);
+			}
+			if (pressed && !screen_lit)
+				break;
+		}
+	}
+}
+
 int main(int argc, char **argv)
 {
 	/*
@@ -1224,6 +1775,15 @@ int main(int argc, char **argv)
 	setenv("PATH", "/usr/sbin:/usr/bin:/sbin:/bin", 1);
 	if (argc > 1 && !strcmp(argv[1], "--stage2"))
 		return stage2();
+	if (argc > 1 && !strcmp(argv[1], "--charger"))
+		return charger();
+	if (argc > 4 && !strcmp(argv[1], "--charger-preview")) {
+		/* Development aid: draw one frame off screen (see S1UI_DUMP) */
+		fbw = 2800; fbh = 1752; stride = fbw * 4; fb_size = stride * fbh;
+		fb = malloc(fb_size); scanout = malloc(fb_size);
+		draw_charger(atoi(argv[2]), "Charging", atol(argv[3]), 4012, 27.4, atoi(argv[4]), NULL);
+		return 0;
+	}
 	if (argc > 1 && !strcmp(argv[1], "--volup"))
 		return volup_held() ? 0 : 1;
 	if (argc > 2 && !strcmp(argv[1], "--unlock"))

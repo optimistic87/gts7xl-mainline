@@ -38,8 +38,8 @@ See the status tables in `README.md`.
 
 - [x] Works at 60Hz through `msm` and `panel-samsung-s6tuum3`; details in `docs/display.md`
 - [x] 120Hz and 60Hz modes offered to GNOME
-- [ ] Confirm 120Hz: the last live check still showed 60Hz in use
-- [ ] Screen off when idle (the overlay only draws black)
+- [x] Confirm 120Hz: GNOME uses 2800x1752@120 (2026-12-25)
+- [x] Screen off when idle: GNOME blanking disables the CRTC (2026-12-25)
 - [ ] Retry suspend with the native driver
 - [ ] Remove the unneeded link changes, then try sending the `msm` patch upstream
 
@@ -59,7 +59,7 @@ See the status tables in `README.md`.
 ## Next targets
 
 - [x] Bluetooth: pairing and speaker audio work
-- [ ] Bluetooth: build RFCOMM, BNEP, HID modules
+- [x] Bluetooth: build RFCOMM, BNEP, HID modules (also BT_LE, which was off, and uhid; 2026-12-25)
 - [x] Fast charging: 9V through the MAX77705 mailbox (`rootfs/gts7xl-charge-control`), stock limits; since 2026-11-07 the kernel driver (0053) negotiates it and charge-control only does thermal and charge current
 - [x] Fast charging: service renegotiates 9V after a replug
 - [ ] Fast charging: USB-C controller sometimes reads blank (`fe 00 00`), survived a reboot, cleared by a replug; cause unknown, charges at 5V while blank
@@ -75,7 +75,7 @@ See the status tables in `README.md`.
 
 - [ ] Minimal repo: strip what is no longer used, when the user decides it is time
 - [ ] S Pen: test the built-in pen, reporting its charge toggle discovery; handle the Pro's `13` and `ff....` events
-- [ ] S Pen rotation actions, as Samsung uses for camera zoom: check which pens report it, add to `gts7xl-spen` and Pen Actions
+- [ ] S Pen rotation actions, as Samsung uses for camera zoom: check which pens report it, add to Galaxy Companion
 
 ## Next hardware
 
@@ -100,11 +100,12 @@ See the status tables in `README.md`.
 - [ ] Sensors: motion, compass and light chips sit on the SLPI bus (`sm8250.dtsi` has no `qcom-ssc-block-bus` node; no route proven or ruled out). Goal is native, minimal Android parts; no direct route known
 - [ ] Detect the keyboard cover closing: `gpio157`, `gpio110` and the MCU hall message do not change
 - [x] USB host mode: automatic roles, OTG VBUS, hubs, sticks, USB-C headset (0051-0054)
-- [ ] USB-C: CCIC sends no detach interrupt while sourcing; covered by the VBUS guard, cause unknown
-- [ ] USB-C: charger input limit reads a sawtooth while the boost runs
+- [x] USB-C: CCIC sends no detach interrupt while sourcing: same AICL loop (0111); the VBUS guard stays as a safety net
+- [x] USB-C: charger input limit reads a sawtooth while the boost runs (same AICL loop, 0111)
 - [ ] USB-C: tray app (`org.gts7xl.usbmode`) check in Plasma; manual role swap (op 0x37) not done
 - [x] DP alt mode / HDMI: automatic, both orientations, 4K60, audio (0055-0059, 2026-11-07)
-- [ ] DP: tablet as power source (hub without charger): firmware never discovers, Discover Identity jams the mailbox
+- [x] USB 3 next to DP through a dock (0110, 2026-12-25)
+- [x] DP: tablet as power source (hub without charger): the charger's AICL handler looped forever without input and held up all MAX77705 interrupts (0111, 2026-12-25)
 - [ ] DP: hub sometimes needs a power cycle after a tablet-side replug (phone recovers on the same hub)
 - [ ] USB 3 on pin D: dwc3 built in, QMP a module, so dwc3 times out on deferred probe
 - [ ] DP pin C (4 lanes): AUX fails after the QMP switches to DP-only

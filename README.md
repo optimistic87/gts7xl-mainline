@@ -1,6 +1,6 @@
 # Galaxy Tab S7+ Wi-Fi (SM-T970, gts7xlwifi) mainline Linux
 
-Linux v7.3 and Arch Linux ARM on the Snapdragon 865 Tab S7+, booted directly from the Samsung bootloader (v1 boot image, gzip kernel, appended DTB).
+Linux v7.4 (rc5) and Arch Linux ARM on the Snapdragon 865 Tab S7+, booted directly from the Samsung bootloader (v1 boot image, gzip kernel, appended DTB).
 
 <p align="center"><a href="https://jeykul.github.io/gts7xl-mainline/"><img alt="progress" src="https://img.shields.io/badge/dynamic/json?url=https://jeykul.github.io/gts7xl-mainline/progress.json&query=%24.score&suffix=%25&label=progress&color=2ea043&style=for-the-badge"> <img alt="usability" src="https://img.shields.io/badge/dynamic/json?url=https://jeykul.github.io/gts7xl-mainline/progress.json&query=%24.usability&label=usability&color=d4a72c&style=for-the-badge"></a><br><b><a href="https://jeykul.github.io/gts7xl-mainline/">📊 Live progress page</a></b></p>
 
@@ -30,12 +30,12 @@ Key: ✅ working, 🟡 partial, ❌ not working, ⬜ not started or not tested.
 
 | Hardware | State | Notes |
 |---|---|---|
-| Display: 2800x1752 AMOLED, S6TUUM3 | ✅ | Native DSC command mode driver at 60Hz; 120Hz mode offered, not confirmed |
+| Display: 2800x1752 AMOLED, S6TUUM3 | ✅ | Native DSC command mode driver; GNOME runs it at 120Hz (Mutter: 2800x1752@120 current, 2026-12-25), 60Hz available |
 | Backlight, brightness | ✅ | 0% kept readable (`min_brightness`), automatic brightness from the light sensor |
-| Touchscreen | ✅ | Multitouch |
+| Touchscreen | ✅ | Multitouch, 10 fingers (measured 2026-12-25) |
 | S Pen digitizer | ✅ | Position, pressure, hover, tilt (±63, about degrees; Linux sign convention) and side button confirmed; range fitted with `gts7xl-pen-calibrate` (3x3 targets, writes a udev hwdb entry); a few px of non-linear error at the bottom edge |
-| S Pen Bluetooth remote | 🟡 | S Pen Pro button and air gestures work through `gts7xl-spen`, `Pen Actions` app to change them; built-in S Pen untested |
-| Fingerprint reader (under display) | ❌ | Goodix GW9558 on SPI owned by TrustZone (gpio20-23; touching them resets the SoC). Only Samsung's trusted app can reach it, see [docs/fingerprint.md](docs/fingerprint.md) |
+| S Pen Bluetooth remote | ✅ | Built-in pen: charges on the rear (dock detection + charge commands, 0099), pairs by itself while docked (digitizer reset, pen-initiated pairing, as the Tab S9 Ultra mainline port does), button, air gestures and pointer mode through [Galaxy Companion](https://github.com/agcarbajo/galaxy-companion) (GNOME and KDE apps) |
+| Fingerprint reader (under display) | ✅ | Through fprintd (2026-12-25): enroll in Galaxy Companion or GNOME Settings, GNOME and KDE Plasma (lock screen included), sudo and polkit by fingerprint. Samsung's stock HAL and TA (securefp, legacy QSEECOM from a pre-bridged region) behind `gts7xl-fpbridge`, libfprint driver `gts7xl`, GNOME Shell extension `fpspot@gts7xl` lights the sensor above the charging port. Packaging and the kernel series are still WIP (`linux-patches/wip/fp-series`) |
 | Pogo keyboard | ✅ | Recovers by itself after trackpad use; tablet mode switch on detach, see [docs/keyboard-cover.md](docs/keyboard-cover.md) |
 | Pogo trackpad | ✅ | Works without stalls as of 2026-11-07 (first seen after the PMIC interrupt pin fix, 0051; cause not confirmed) |
 
@@ -54,7 +54,7 @@ Key: ✅ working, 🟡 partial, ❌ not working, ⬜ not started or not tested.
 | Hardware | State | Notes |
 |---|---|---|
 | 4 speakers, CS35L41 amps | ✅ | 4.0, protection firmware and factory calibration loaded; stock gain, software limiter in front |
-| Microphones | 🟡 | Sub mic works, main mic reads zero |
+| Microphones | ✅ | Both mics as the stereo Pulse source `mic`: left main (DMIC1), right sub (DMIC3), VA macro (0098) |
 | USB-C headphones | ✅ | Digital USB-C adapters and headsets (USB Audio class) play; PulseAudio switches to them on plug-in (tested with a CX31993 DAC, 2026-11-08). Passive analog adapters untested |
 
 ### Connectivity
@@ -62,14 +62,15 @@ Key: ✅ working, 🟡 partial, ❌ not working, ⬜ not started or not tested.
 | Hardware | State | Notes |
 |---|---|---|
 | Wi-Fi: QCA6390 | ✅ | |
-| Bluetooth: QCA6390 | ✅ | Audio to a speaker works; RFCOMM profiles not built yet |
+| Bluetooth: QCA6390 | ✅ | Audio to a speaker works; LE, RFCOMM, BNEP, HID (uhid for BLE input) built in 7.4 config; address set again whenever the controller registers |
 | GPS | ✅ | BCM47531 through Broadcom's gpsd in a small Android root built from the tablet's own partitions (`gts7xl-gnss-extract`). `gts7xl-gnss` serves NMEA to GeoClue and powers the chip only while something reads it. First fix in 39 s by a window. Waits for an agent in KDE: the GeoClue demo agent autostarts |
 | Power profiles | ✅ | KDE/GNOME switch through tuned-ppd. `gts7xl-power`: Power Save caps clocks; all profiles step big/prime cores and GPU down when the back (battery thermistor) passes 39/41/46 C; Performance throttles last. Kernel SoC limits unchanged |
 | Charging thermal throttling | ✅ | `gts7xl-charge-control`: ramps down from 38 C battery / 60 C charger, stops at 50 / 80 C (Samsung's limits) |
 | Waydroid | ✅ | binder via binderfs, PSI, nftables NAT, and what Android's netd needs (policy routing, legacy iptables tables): apps and internet at full speed |
 | USB gadget (serial, network) | ✅ | |
 | USB host | ✅ | USB 2.0, automatic roles through the MAX77705 Type-C driver (`max77705_usbc`): OTG VBUS for sticks, hubs and headsets, a charger on a hub charges and keeps host. Tray applet "USB-C" picks the gadget mode. See `docs/usbc-dp-research.md` |
-| DisplayPort over USB-C | 🟡 | HDMI through a USB-C hub with its charger: picture up to 4K60 (2 lanes, pin D) and audio ("HDMI" output), automatic on plug-in, both plug orientations. Some hubs need a power cycle after a replug; no DP when the tablet powers the hub; USB 3 not yet. See `docs/usbc-dp-research.md` |
+| DisplayPort over USB-C | 🟡 | HDMI through a USB-C hub: picture up to 4K60 (2 lanes, pin D) and audio ("HDMI" output), automatic on plug-in, both plug orientations. USB 3 next to DP and as gadget to a PC at 5 Gbps (0110, 0113: hub at SuperSpeed Plus, USB 3 network adapter at 5 Gbps). Also without the hub's charger, the tablet powering it (0111). Some hubs need a power cycle after a replug. See `docs/usbc-dp-research.md` |
+| USB gadget to a computer | ✅ | "USB Gadgets" app: serial, network, disk/ISO (CD-ROM), S Pen as pen tablet, Book Cover keyboard/touchpad, sound card (speakers + mics), MIDI, extra monitor for a Linux PC (GUD). 5 Gbit/s |
 
 ### Power
 
@@ -77,7 +78,8 @@ Key: ✅ working, 🟡 partial, ❌ not working, ⬜ not started or not tested.
 |---|---|---|
 | Battery, fuel gauge: MAX77705 | ✅ | |
 | Charging: MAX77705 | ✅ | 900mA without USB-PD |
-| Fast charging | 🟡 | 9V USB-PD at 1.65 A, negotiated by the kernel driver; `gts7xl-charge-control` keeps the thermal limits. Higher power not done |
+| Fast charging | ✅ | Direct charging (PCA9468 2:1 fed by USB PD PPS), kernel driver `pca9468_charger` (0096, 0097, 0101): starts by itself on a PPS charger below 4.20 V, ~4 A / ~17 W into the battery (UGREEN 100 W, 66 → 74 % in 10 min), holds 4.30 V by lowering the PPS voltage, then hands over to the MAX77705 at the top-off current. Without PPS: 9 V USB-PD; `gts7xl-charge-control` keeps the thermal limits |
+| Charging while off | ✅ | A cable on the powered-off tablet starts charger mode (`androidboot.mode=charger`): stage 1 shows charge, current and temperature, keeps the thermal limits, screen off after 15 s; hold power 1.5 s to start the system, unplugging powers off |
 
 ### Sensors
 
@@ -85,7 +87,7 @@ Key: ✅ working, 🟡 partial, ❌ not working, ⬜ not started or not tested.
 |---|---|---|
 | Accelerometer, auto-rotate | ✅ | LSM6DSO on the sensor DSP, through iio-sensor-proxy |
 | Gyroscope | ✅ | DSP stream into `ssc-motion-bridge` (IIO `ssc-gyro`, rad/s) through `gts7xl-sensord-motion@gyro` |
-| Magnetometer | 🟡 | AK0991x into `ssc-magn` (gauss), raw: about 2.8 G fixed offset from magnets in the tablet, not calibrated. Compass heading (DSP rotation vector) reaches iio-sensor-proxy and matches a phone; `Compass` app to test |
+| Magnetometer | ✅ | AK0991x into `ssc-magn` (gauss), hard-iron bias from the DSP's `mag_cal` (`gts7xl-sensord --cal`): learns from a few figure-8s, persists in the registry; calibrated field ~0.53 G. Compass heading (DSP rotation vector) reaches iio-sensor-proxy |
 | Ambient light, auto-brightness | ✅ | VEML3328 through `ssc-light-bridge` and iio-sensor-proxy; second light sensor and RGB missing |
 | Hall sensor (cover) | ✅ | The Book Cover Keyboard reports closed/open over pogo: closing sleeps, opening wakes. `gpio157` (stock flip-cover hall) never reacts to it and is unused |
 
@@ -132,7 +134,7 @@ Press Power + Vol Up + Vol Down together, release all: reboots to recovery.
 
 ## Layout
 
-- `linux-patches/`: apply to Linux v7.3
+- `linux-patches/`: apply to Linux v7.4-rc5 (the v7.3 series is in git history)
 - `config/gts7xl_defconfig`: full kernel configuration
 - `.github/workflows/build.yml`: manual build of everything, published as a prerelease
 - `rootfs/`: Arch setup, tablet support files, the installer (`stage1`, `stage2`) and packaging
@@ -180,6 +182,7 @@ This port stands on other people's work:
 - **[Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)**: base of the early UEFI attempt in `uefi/`.
 - **[Arch Linux ARM](https://archlinuxarm.org)** and **[Alpine Linux](https://alpinelinux.org)**: the installed system and the installer.
 - **Claudius** (claudiusthebot): the RTC offset, thermal zones and throttling, and the gyroscope, magnetometer and compass bridge.
+- **[agcarbajo/ubuntu-galaxy-tab-s9-ultra](https://github.com/agcarbajo/ubuntu-galaxy-tab-s9-ultra)** (Tab S9 Ultra mainline port): the S Pen pairing flow (pen-initiated pairing after a digitizer reset) and the rear garage charge sequence.
 - **AI assistance**: much of the reverse engineering, driver code and documentation was written together with AI coding assistants (Claude by Anthropic); those commits carry a `Co-Authored-By: Claude` line.
 
 ## License and credit

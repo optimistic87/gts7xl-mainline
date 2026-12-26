@@ -1,0 +1,14 @@
+[Unit]
+Description=Galaxy Tab S7+ fingerprint reader for fprintd
+Requires=gts7xl-fplegacy.service
+After=gts7xl-fplegacy.service
+Before=fprintd.service
+
+[Service]
+ExecStart=/usr/local/sbin/gts7xl-fpbridge
+Restart=on-failure
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

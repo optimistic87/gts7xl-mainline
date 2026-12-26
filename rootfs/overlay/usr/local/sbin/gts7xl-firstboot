@@ -110,13 +110,29 @@ def vendor():
     try:
         # Stock vendor is EROFS, other ROMs may use ext4
         with Ro(dev,None,'ro') as m:
+            # Stock names them cs35l40-*; this port's AOSP vendor already uses the Linux names
+            src=m+'/firmware/cs35l40-spk-dsp1-spk-prot'
+            if not os.path.exists(src+'.wmfw'):
+                src=m+'/firmware/cirrus/cs35l41-dsp1-spk-prot'
             for e in ('.wmfw','.bin'):
-                copy(need(m+'/firmware/cs35l40-spk-dsp1-spk-prot'+e),DEST+'/cirrus/cs35l41-dsp1-spk-prot'+e)
+                copy(need(src+e),DEST+'/cirrus/cs35l41-dsp1-spk-prot'+e)
     finally:
         run('losetup','--detach',dev)
 
 def num(path):
     return int(open(path,'rb').read().split(b'\0')[0])
+
+def product_code():
+    # Samsung's full product code (model, colour, region), as One UI reads it
+    # for ril.product_code: Galaxy Companion picks the device picture's colour from it
+    with Ro(PL+'sec_efs','ext4','ro,noload') as m:
+        code=open(need(m+'/imei/prodcode.dat'),'rb').read().split(b'\0')[0].decode('ascii').strip()
+    if not re.fullmatch(r'SM-[A-Z0-9]{4,20}',code):
+        raise RuntimeError('implausible product code '+repr(code))
+    os.makedirs('/var/lib/gts7xl',exist_ok=True)
+    with open('/var/lib/gts7xl/product-code','w') as f:
+        f.write(code+'\n')
+    os.chmod('/var/lib/gts7xl/product-code',0o644)
 
 def calibration():
     with Ro(PL+'sec_efs','ext4','ro,noload') as m:
@@ -150,7 +166,7 @@ def wifimac():
 def main():
     failed=[]
     for name,fn,needed in (('audio DSP and GPU, apnhlos',apnhlos,True),('amp firmware, vendor',vendor,True),('video codec and compute DSP, apnhlos',video,False),
-                           ('speaker calibration, sec_efs',calibration,False),('Bluetooth address, efs',btaddr,False),
+                           ('speaker calibration, sec_efs',calibration,False),('product code, sec_efs',product_code,False),('Bluetooth address, efs',btaddr,False),
                            ('Wi-Fi address, efs',wifimac,False)):
         try:
             fn(); print('ok:',name,flush=True)

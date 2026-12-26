@@ -35,6 +35,9 @@ SigLevel = Optional TrustAll
 Server = https://github.com/JeyKul/gts7xl-mainline/releases/download/modules
 CONF
 pacman -Syu --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
+# S Pen remote and actions, keyboard cover keys, haptics: Galaxy Companion
+# (github.com/agcarbajo/galaxy-companion), packaged in the [gts7xl] repo
+pacman -S --noconfirm --needed galaxy-companion || echo "galaxy-companion is not in the [gts7xl] repo"
 
 # Sensor DSP client, see sensord/ in the project. gcc only for the build.
 if [ -d /tmp/gts7xl-sensord-src ]; then
