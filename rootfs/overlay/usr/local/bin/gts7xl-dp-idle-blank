@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 import glob, os, select, time
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
 
 IDLE_TIMEOUT_SEC = 60
 DP_STATUS = "/sys/class/drm/card2-DP-1/status"
-MIN_BL_PARAM = "/sys/module/panel_samsung_s6tuum3/parameters/min_brightness"
 
 def dp_connected():
     try:
@@ -23,79 +26,105 @@ def open_tablet_inputs():
             pass
     return fds
 
-def read_int(path, default):
-    try:
-        return int(open(path).read().strip())
-    except OSError:
-        return default
+def find_dsi_monitor_index(display):
+    n = display.get_n_monitors()
+    for i in range(n):
+        mon = display.get_monitor(i)
+        if mon and mon.is_primary():
+            return i
+    return 0
 
-def read_brightness():
-    for f in glob.glob("/sys/class/backlight/*/brightness"):
-        val = read_int(f, -1)
-        if val >= 0:
-            return val
-    return 400
+class AmoledBlankOverlay:
+    def __init__(self):
+        self.fds = open_tablet_inputs()
+        self.last_touch = time.monotonic()
+        self.blanked = False
+        self.dp_active = False
 
-def set_min_bl(val):
-    try:
-        open(MIN_BL_PARAM, "w").write(f"{val}\n")
-    except OSError:
-        pass
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window { background-color: #000000; }")
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
 
-def set_backlight(dim, saved_min=64):
-    if dim == 0:
-        set_min_bl(0)
-    else:
-        set_min_bl(saved_min)
-    for d in glob.glob("/sys/class/backlight/*"):
-        try:
-            if dim == 0:
-                open(os.path.join(d, "brightness"), "w").write("0\n")
-                open(os.path.join(d, "bl_power"), "w").write("1\n")
-            else:
-                open(os.path.join(d, "bl_power"), "w").write("0\n")
-                open(os.path.join(d, "brightness"), "w").write(f"{dim}\n")
-        except OSError:
-            pass
+        self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        self.win.set_decorated(False)
+        self.win.set_skip_taskbar_hint(True)
+        self.win.set_skip_pager_hint(True)
+        self.win.set_keep_above(True)
+        self.win.set_accept_focus(False)
+        self.win.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK |
+            Gdk.EventMask.TOUCH_MASK |
+            Gdk.EventMask.KEY_PRESS_MASK |
+            Gdk.EventMask.POINTER_MOTION_MASK |
+            Gdk.EventMask.ENTER_NOTIFY_MASK
+        )
+        self.win.connect("button-press-event", self._on_wake_event)
+        self.win.connect("touch-event", self._on_wake_event)
+        self.win.connect("key-press-event", self._on_wake_event)
+        self.win.connect("motion-notify-event", self._on_wake_event)
+        self.win.connect("enter-notify-event", self._on_wake_event)
+        self.win.connect("realize", self._on_realize)
 
-fds = open_tablet_inputs()
-last_touch = time.monotonic()
-blanked = False
-saved_bl = 400
-saved_min_bl = 64
-dp_active = False
+        GLib.timeout_add(500, self._tick)
 
-while True:
-    if not fds:
-        fds = open_tablet_inputs()
+    def _on_realize(self, widget):
+        gdk_win = widget.get_window()
+        if gdk_win:
+            cursor = Gdk.Cursor.new_for_display(gdk_win.get_display(), Gdk.CursorType.BLANK_CURSOR)
+            gdk_win.set_cursor(cursor)
 
-    r, _, _ = select.select(fds, [], [], 0.5)
-    if r:
-        for fd in r:
-            try:
-                os.read(fd, 4096)
-            except OSError:
-                pass
-        last_touch = time.monotonic()
+    def _on_wake_event(self, *_args):
+        self.last_touch = time.monotonic()
+        self._unblank()
+        return True
 
-    conn = dp_connected()
-    if conn and not dp_active:
-        dp_active = True
-        last_touch = time.monotonic()
-    elif not conn and dp_active:
-        dp_active = False
+    def _blank(self):
+        if self.blanked:
+            return
+        display = Gdk.Display.get_default()
+        screen = Gdk.Screen.get_default()
+        mon_idx = find_dsi_monitor_index(display)
+        self.win.show_all()
+        self.win.fullscreen_on_monitor(screen, mon_idx)
+        self.blanked = True
 
-    idle_sec = time.monotonic() - last_touch
+    def _unblank(self):
+        if not self.blanked:
+            return
+        self.win.unfullscreen()
+        self.win.hide()
+        self.blanked = False
 
-    if conn and not blanked and idle_sec >= IDLE_TIMEOUT_SEC:
-        cur = read_brightness()
-        if cur > 0:
-            saved_bl = cur
-        cur_min = read_int(MIN_BL_PARAM, 64)
-        if cur_min > 0:
-            saved_min_bl = cur_min
-        set_backlight(0)
-        blanked = True
-    elif blanked and (not conn or idle_sec < 1.0):
-        set_backlight(saved_bl, saved_min_bl)
-        blanked = False
+    def _tick(self):
+        if not self.fds:
+            self.fds = open_tablet_inputs()
+        if self.fds:
+            r, _, _ = select.select(self.fds, [], [], 0)
+            if r:
+                for fd in r:
+                    try:
+                        os.read(fd, 4096)
+                    except OSError:
+                        pass
+                self.last_touch = time.monotonic()
+
+        conn = dp_connected()
+        if conn and not self.dp_active:
+            self.dp_active = True
+            self.last_touch = time.monotonic()
+        elif not conn and self.dp_active:
+            self.dp_active = False
+
+        idle_sec = time.monotonic() - self.last_touch
+        if conn and not self.blanked and idle_sec >= IDLE_TIMEOUT_SEC:
+            self._blank()
+        elif self.blanked and (not conn or idle_sec < 1.0):
+            self._unblank()
+
+        return True
+
+if __name__ == "__main__":
+    AmoledBlankOverlay()
+    Gtk.main()
