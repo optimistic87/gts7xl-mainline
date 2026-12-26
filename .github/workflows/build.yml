@@ -111,6 +111,8 @@ jobs:
             "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" "$GITHUB_RUN_ID" > installer.json
           gh release view Installer >/dev/null 2>&1 || \
             gh release create Installer --prerelease --title "Installer manifest" --notes "Latest RAM installer manifest"
+          gh release view Installer >/dev/null 2>&1 || \
+            gh release create Installer --prerelease --title "Installer manifest" --notes "Latest RAM installer manifest"
           gh release upload Installer installer.json --clobber
 
       - name: Publish the module repo
