@@ -113,10 +113,18 @@ def set_cc(ma):
     # The charger has no off switch here: the smallest current stands in for "stop"
     open(CH+'constant_charge_current','w').write(str(max(ma,100)*1000))
 
+LIMIT_FILE='/etc/gts7xl-charge-limit.conf'
+def read_cap_limit():
+    try:
+        v = int(open(LIMIT_FILE).read().strip())
+        return max(50, min(100, v))
+    except (OSError, ValueError):
+        return 80
+
 def kernel_pd():
     """The driver owns the mailbox and the PD contract: thermal throttling and charge current here.
     Plugged in comes from its supply, since the charger also reads online on our own boost."""
-    th=Thermal(); cur=None; was=None
+    th=Thermal(); cur=None; was=None; cap_hold=False
     while True:
         try:
             online=rs(UC+'online')=='1'; mv=int(rs(UC+'voltage_now'))//1000
@@ -140,6 +148,20 @@ def kernel_pd():
         else:
             full = SAFE//1000
         want=th.limit(b,c,full)
+        cap_lim=read_cap_limit()
+        try:
+            pct=int(rs(BA+'capacity'))
+        except (OSError, ValueError):
+            pct=50
+        if cap_lim >= 100:
+            cap_hold = False
+        elif cap_hold:
+            if pct <= max(cap_lim - 5, 20):
+                cap_hold = False
+        elif pct >= cap_lim:
+            cap_hold = True
+        if cap_hold:
+            want = 0
         # Down at once, up in steps: no hunting around a threshold
         new=want if cur is None or want<cur else min(want,cur+STEP_UP)
         if new!=cur:

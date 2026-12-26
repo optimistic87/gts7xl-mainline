@@ -1,0 +1,16 @@
+#!/bin/sh
+CONF="/etc/gts7xl-charge-limit.conf"
+if [ -n "$1" ]; then
+  case "$1" in
+    ''|*[!0-9]*) echo "Использование: gts7xl-charge-limit [50..100]"; exit 1 ;;
+  esac
+  if [ "$1" -lt 50 ] || [ "$1" -gt 100 ]; then
+    echo "Укажите значение от 50 до 100 (100 = заряжать полностью)"; exit 1
+  fi
+  echo "$1" | sudo tee "$CONF" > /dev/null
+  sudo systemctl restart gts7xl-charge-control.service
+fi
+lim=$(cat "$CONF" 2>/dev/null || echo 80)
+pct=$(cat /sys/class/power_supply/max170xx_battery/capacity 2>/dev/null || echo "?")
+ma=$(cat /sys/class/power_supply/max170xx_battery/current_now 2>/dev/null || echo 0)
+echo "Лимит заряда: ${lim}% (возобновление при $((lim - 5))%) | Текущий заряд: ${pct}% | Ток батареи: $((ma / 1000)) мА"
