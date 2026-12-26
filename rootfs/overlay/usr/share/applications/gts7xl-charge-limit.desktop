@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Защита батареи (лимит заряда)
+Name[en]=Battery Charge Limit
+Comment=Ограничение максимального заряда батареи (80% / 85% / 90% / 100%)
+Exec=/usr/local/bin/gts7xl-charge-gui
+Icon=battery-good-symbolic
+Terminal=false
+Categories=Settings;System;

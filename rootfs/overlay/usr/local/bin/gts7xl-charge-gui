@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+import glob, subprocess, gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk, GLib
+
+PRESETS = [
+    (80,  "80% — Максимальная защита батареи (для работы с хабом)"),
+    (85,  "85% — Сбалансированный режим"),
+    (90,  "90% — Повышенный запас"),
+    (100, "100% — Полный заряд (перед поездкой)"),
+]
+
+def read_str(path, default="?"):
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return default
+
+def read_thm(name):
+    for l in glob.glob("/sys/bus/iio/devices/iio:device*/*_label"):
+        try:
+            if open(l).read().strip() == name:
+                return f"{int(open(l[:-5] + 'input').read()) / 1000:.1f}°C"
+        except OSError:
+            pass
+    return "?"
+
+class ChargeLimitApp(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.gts7xl.ChargeLimit")
+
+    def do_activate(self):
+        win = Gtk.ApplicationWindow(application=self, title="Защита батареи (Tab S7+)")
+        win.set_default_size(450, 340)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(18); box.set_margin_bottom(18)
+        box.set_margin_start(18); box.set_margin_end(18)
+        win.set_child(box)
+
+        self.info = Gtk.Label(xalign=0)
+        self.info.set_wrap(True)
+        box.append(self.info)
+
+        self.buttons = {}
+        for val, label in PRESETS:
+            btn = Gtk.Button(label=label)
+            btn.connect("clicked", self.on_pick, val)
+            box.append(btn)
+            self.buttons[val] = btn
+
+        self.refresh()
+        GLib.timeout_add_seconds(2, self.refresh)
+        win.present()
+
+    def on_pick(self, _btn, val):
+        subprocess.Popen(["pkexec", "/usr/local/sbin/gts7xl-charge-limit-set", str(val)])
+        GLib.timeout_add(400, self._once_refresh)
+
+    def _once_refresh(self):
+        self.refresh()
+        return False
+
+    def refresh(self):
+        lim = int(read_str("/etc/gts7xl-charge-limit.conf", "80"))
+        pct = read_str("/sys/class/power_supply/max170xx_battery/capacity", "?")
+        status = read_str("/sys/class/power_supply/max170xx_battery/status", "?")
+        ma = int(read_str("/sys/class/power_supply/max170xx_battery/current_now", "0")) // 1000
+        mv = int(read_str("/sys/class/power_supply/max170xx_battery/voltage_now", "0")) / 1_000_000
+        cc = int(read_str("/sys/class/power_supply/max77705-charger/constant_charge_current", "0")) // 1000
+        batt_t = read_thm("batt_thm")
+        state_ru = "Удержание (заряд остановлен)" if (lim < 100 and cc <= 100 and ma <= 50) else status
+
+        self.info.set_markup(
+            f"<b>Текущий лимит: {lim}%</b> (возобновление при {max(lim - 5, 20)}%)\n"
+            f"Заряд: <b>{pct}%</b> ({mv:.2f} В) • Ток батареи: <b>{ma:+d} мА</b>\n"
+            f"Состояние: {state_ru} • Температура: {batt_t}"
+        )
+        for val, btn in self.buttons.items():
+            if val == lim:
+                btn.add_css_class("suggested-action")
+            else:
+                btn.remove_css_class("suggested-action")
+        return True
+
+if __name__ == "__main__":
+    ChargeLimitApp().run()
