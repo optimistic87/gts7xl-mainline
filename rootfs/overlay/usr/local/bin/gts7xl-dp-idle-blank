@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+import glob, os, select, time
+
+IDLE_TIMEOUT_SEC = 60
+DP_STATUS = "/sys/class/drm/card2-DP-1/status"
+MIN_BL_PARAM = "/sys/module/panel_samsung_s6tuum3/parameters/min_brightness"
+
+def dp_connected():
+    try:
+        return open(DP_STATUS).read().strip() == "connected"
+    except OSError:
+        return False
+
+def open_tablet_inputs():
+    fds = []
+    for sys_ev in sorted(glob.glob("/sys/class/input/event*")):
+        try:
+            name = open(os.path.join(sys_ev, "device/name")).read().strip()
+            if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
+                dev = "/dev/input/" + os.path.basename(sys_ev)
+                fds.append(os.open(dev, os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+    return fds
+
+def read_int(path, default):
+    try:
+        return int(open(path).read().strip())
+    except OSError:
+        return default
+
+def read_brightness():
+    for f in glob.glob("/sys/class/backlight/*/brightness"):
+        val = read_int(f, -1)
+        if val >= 0:
+            return val
+    return 400
+
+def set_min_bl(val):
+    try:
+        open(MIN_BL_PARAM, "w").write(f"{val}\n")
+    except OSError:
+        pass
+
+def set_backlight(dim, saved_min=64):
+    if dim == 0:
+        set_min_bl(0)
+    else:
+        set_min_bl(saved_min)
+    for d in glob.glob("/sys/class/backlight/*"):
+        try:
+            if dim == 0:
+                open(os.path.join(d, "brightness"), "w").write("0\n")
+                open(os.path.join(d, "bl_power"), "w").write("1\n")
+            else:
+                open(os.path.join(d, "bl_power"), "w").write("0\n")
+                open(os.path.join(d, "brightness"), "w").write(f"{dim}\n")
+        except OSError:
+            pass
+
+fds = open_tablet_inputs()
+last_touch = time.monotonic()
+blanked = False
+saved_bl = 400
+saved_min_bl = 64
+dp_active = False
+
+while True:
+    if not fds:
+        fds = open_tablet_inputs()
+
+    r, _, _ = select.select(fds, [], [], 0.5)
+    if r:
+        for fd in r:
+            try:
+                os.read(fd, 4096)
+            except OSError:
+                pass
+        last_touch = time.monotonic()
+
+    conn = dp_connected()
+    if conn and not dp_active:
+        dp_active = True
+        last_touch = time.monotonic()
+    elif not conn and dp_active:
+        dp_active = False
+
+    idle_sec = time.monotonic() - last_touch
+
+    if conn and not blanked and idle_sec >= IDLE_TIMEOUT_SEC:
+        cur = read_brightness()
+        if cur > 0:
+            saved_bl = cur
+        cur_min = read_int(MIN_BL_PARAM, 64)
+        if cur_min > 0:
+            saved_min_bl = cur_min
+        set_backlight(0)
+        blanked = True
+    elif blanked and (not conn or idle_sec < 1.0):
+        set_backlight(saved_bl, saved_min_bl)
+        blanked = False
