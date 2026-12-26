@@ -109,6 +109,8 @@ jobs:
           gh release download Installer -p installer.json -O old.json 2>/dev/null || true
           python3 tools/installer-manifest.py old.json "$(sha256sum stage2.tar.gz | cut -d' ' -f1)" \
             "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" "$GITHUB_RUN_ID" > installer.json
+          gh release view Installer >/dev/null 2>&1 || \
+            gh release create Installer --prerelease --title "Installer manifest" --notes "Latest RAM installer manifest"
           gh release upload Installer installer.json --clobber
 
       - name: Publish the module repo
