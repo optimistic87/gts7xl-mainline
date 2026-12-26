@@ -1,0 +1,6 @@
+{
+  "uuid": "charge-limit@gts7xl",
+  "name": "Battery Charge Limit",
+  "description": "Quick Settings toggle for battery charge protection limit (60% Storage / 80% / 85% / 90% / 100%)",
+  "shell-version": ["47", "48", "49", "50", "51"]
+}

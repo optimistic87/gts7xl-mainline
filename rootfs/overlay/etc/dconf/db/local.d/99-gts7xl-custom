@@ -1,5 +1,5 @@
 [org/gnome/shell]
-enabled-extensions=['spen-indicator@gts7xl', 'dash-to-panel@jderose9.github.com', 'flashlight@gts7xl', 'dim@gts7xl', 'usb-mode@gts7xl', 'usb-mode@gts7xl']
+enabled-extensions=['spen-indicator@gts7xl', 'dash-to-panel@jderose9.github.com', 'flashlight@gts7xl', 'dim@gts7xl', 'usb-mode@gts7xl', 'usb-mode@gts7xl', 'charge-limit@gts7xl']
 
 [org/gnome/desktop/peripherals/touchpad]
 send-events='enabled'
