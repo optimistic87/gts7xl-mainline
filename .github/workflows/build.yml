@@ -60,6 +60,7 @@ jobs:
         run: |
           INITRAMFS="$PWD/initramfs-build"
           cp -a initramfs "$INITRAMFS"
+          mkdir -p "$INITRAMFS/bin"
           install -m755 /usr/local/lib/busybox-arm64 "$INITRAMFS/bin/busybox"
           cp config/gts7xl_defconfig linux/arch/arm64/configs/gts7xl_defconfig
           cd linux
