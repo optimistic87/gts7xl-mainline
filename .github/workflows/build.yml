@@ -1,6 +1,5 @@
 name: Build kernel
 
-# Started by hand from the Actions tab or with: gh workflow run build.yml
 on:
   workflow_dispatch:
 
@@ -9,18 +8,13 @@ permissions:
 
 jobs:
   build:
-    # Self-hosted x86_64 server (label gts7xl), cross-compiling for arm64
     runs-on: ubuntu-24.04-arm
-    # /cache lives on the server and survives runs: apt packages, kernel source, ccache
     container:
       image: ubuntu:24.04
-      options: -v /home/jey/ci-cache:/cache
+      options: --privileged
     timeout-minutes: 120
     env:
-      # One kernel release per CI build (7.3.0-gts7xl-<run>), so pacman can update the kernel
-      # and the modules of different builds never mix. Local builds keep 7.3.0-gts7xl.
       LOCALVERSION: -${{ github.run_number }}
-      # The upstream tag linux-patches/ applies to
       KERNEL_TAG: v7.4-rc5
       ARCH: arm64
       CROSS_COMPILE: aarch64-linux-gnu-
@@ -33,81 +27,52 @@ jobs:
 
       - name: Install tools
         run: |
-          rm -f /etc/apt/apt.conf.d/docker-clean
-          mkdir -p /cache/apt/partial
-          echo 'Dir::Cache::archives "/cache/apt";' > /etc/apt/apt.conf.d/90cache
+          mkdir -p /cache/ccache
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y ccache build-essential bc bison flex libssl-dev \
             libelf-dev device-tree-compiler cpio kmod git curl python3 gh ca-certificates \
-            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross clang lld
-          # The initramfs runs on the tablet: take an arm64 static busybox
-          cat > /etc/apt/sources.list.d/arm64.sources <<'SRC'
-          Types: deb
-          URIs: http://ports.ubuntu.com/ubuntu-ports
-          Suites: noble noble-updates
-          Components: main universe
-          Architectures: arm64
-          SRC
-          sed -i 's/^Types: deb$/Types: deb\nArchitectures: amd64/' /etc/apt/sources.list.d/ubuntu.sources
-          dpkg --add-architecture arm64
-          apt-get update
-          (cd /tmp && apt-get download busybox-static:arm64 && dpkg-deb -x busybox-static_*_arm64.deb bb)
-          install -m755 "$(ls /tmp/bb/usr/bin/busybox /tmp/bb/bin/busybox 2>/dev/null | head -1)" /usr/local/lib/busybox-arm64
-          # Ubuntu's mkbootimg package is missing its gki module
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu clang lld busybox-static \
+            libwayland-dev liblz4-dev libwayland-bin wayland-protocols file xz-utils
+          install -m755 /usr/bin/busybox /usr/local/lib/busybox-arm64
           git clone --depth 1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg-src
-          # Compilers through ccache: unchanged files come from /cache/ccache
           update-ccache-symlinks
           echo /usr/lib/ccache >> "$GITHUB_PATH"
 
       - name: Build the USB Gadgets app
-        run: |
-          DEBIAN_FRONTEND=noninteractive apt-get install -y libwayland-dev:arm64 liblz4-dev:arm64 \
-            libwayland-bin wayland-protocols
-          make -C gadget install DESTDIR="$PWD/rootfs/overlay"
+        run: make -C gadget install DESTDIR="$PWD/rootfs/overlay"
 
       - name: Build the GNSS helpers
-        # Bionic binaries, linked against stubs: the tablet supplies the real Android libraries
         run: make -C gnss install DESTDIR="$PWD/rootfs/overlay"
 
       - name: Fetch Linux and apply patches
         run: |
-          # One download of the tag, kept on the server
-          [ -d "/cache/linux-$KERNEL_TAG.git" ] || git clone --bare --depth 1 --branch "$KERNEL_TAG" \
-            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git "/cache/linux-$KERNEL_TAG.git"
-          git clone --branch "$KERNEL_TAG" "/cache/linux-$KERNEL_TAG.git" linux
+          git clone --depth 1 --branch "$KERNEL_TAG" \
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux
           cd linux
           git config user.name ci
           git config user.email ci@example.invalid
-          git am ../linux-patches/*.patch
+          for p in ../linux-patches/*.patch; do
+            echo "=== $p ==="
+            git am "$p"
+          done
 
-      - name: Assemble the initramfs
+      - name: Build kernel, modules and initramfs
         run: |
-          I="$PWD/initramfs-root"
-          mkdir -p "$I"/bin "$I"/dev "$I"/proc "$I"/sys "$I"/tmp "$I"/mnt
-          install -m755 initramfs/init "$I"/init
-          install -m755 /usr/local/lib/busybox-arm64 "$I"/bin/busybox
-          "$CC" -static -O2 -o "$I"/bin/usbroute tools/usbroute.c
-          "$CC" -static -O2 -o "$I"/bin/reboot-recovery tools/rr.c
-          echo "INITRAMFS=$I" >> "$GITHUB_ENV"
-
-      - name: Configure and build
-        run: |
+          INITRAMFS="$PWD/initramfs-build"
+          cp -a initramfs "$INITRAMFS"
+          install -m755 /usr/local/lib/busybox-arm64 "$INITRAMFS/bin/busybox"
+          cp config/gts7xl_defconfig linux/arch/arm64/configs/gts7xl_defconfig
           cd linux
-          cp ../config/gts7xl_defconfig arch/arm64/configs/gts7xl_defconfig
           make O=build gts7xl_defconfig
           scripts/config --file build/.config --set-str INITRAMFS_SOURCE "$INITRAMFS"
           make O=build olddefconfig
-          # 7.4.0-rc5-gts7xl-<run>: what module-repo.py and stage2 turn into the package version
           make -s O=build kernelrelease | grep -Ex "[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gts7xl$LOCALVERSION"
-          # modules_install needs the full kernel; the second Image step only adds the installer
           make -s O=build -j"$(nproc)" Image modules qcom/sm8250-samsung-gts7xlwifi.dtb
           make -s O=build INSTALL_MOD_PATH="$PWD/../modroot" INSTALL_MOD_STRIP=1 modules_install
           ccache -s | grep -iE 'hits|misses' || true
-          # Optional modules become pacman packages instead of part of the system
           python3 ../tools/module-repo.py modules ../modroot ../module-repo
           tar -C ../modroot -czf ../modules.tar.gz lib
           ../rootfs/stage1/assemble.sh build "$INITRAMFS" aarch64-linux-gnu-strip
-          # The boot image only accepts the installer built with it
           ../rootfs/stage2/build.sh "$INITRAMFS/s1/s1ui" ../modules.tar.gz ../stage2.tar.gz
           TAG="installer-${GITHUB_RUN_ID}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
@@ -123,15 +88,12 @@ jobs:
           mkdir -p artifact
           gzip -9c linux/build/arch/arm64/boot/Image > kernel.gz
           cat kernel.gz linux/build/arch/arm64/boot/dts/qcom/sm8250-samsung-gts7xlwifi.dtb > kernel-dtb
-          printf '\0' > rd
+          : > rd
           python3 mkbootimg-src/mkbootimg.py --header_version 1 --pagesize 2048 --base 0x10000000 \
             --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 --tags_offset 0x00000100 \
             --kernel kernel-dtb --ramdisk rd -o artifact/boot.img
           cp modules.tar.gz artifact/modules.tar.gz
-          # Galaxy Companion (S Pen remote, keyboard keys) lives in the same pacman repo:
-          # take its newest Arch package along, or the database below would drop it
           gh release download -R JeyKul/galaxy-companion -p 'galaxy-companion-*.pkg.tar.gz' -D module-repo || true
-          # linux-gts7xl: the remaining modules plus this boot image; then the repo database
           python3 tools/module-repo.py kernel modroot module-repo artifact/boot.img rootfs/linux-gts7xl.install
           cp module-repo/linux-gts7xl-*.pkg.tar.gz artifact/
           (cd artifact && sha256sum boot.img modules.tar.gz linux-gts7xl-*.pkg.tar.gz > SHA256SUMS)
@@ -143,7 +105,6 @@ jobs:
           gh release create "$TAG" stage2.tar.gz --prerelease \
             --title "Installer $TAG" \
             --notes "Downloaded by the boot image built in this run. Contains no Samsung or Qualcomm device firmware beyond the open linux-firmware files."
-          # Stage 1 finds its installer through this list, keyed by the hash it carries
           gh release download Installer -p installer.json -O old.json 2>/dev/null || true
           python3 tools/installer-manifest.py old.json "$(sha256sum stage2.tar.gz | cut -d' ' -f1)" \
             "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" "$GITHUB_RUN_ID" > installer.json
@@ -166,11 +127,10 @@ jobs:
 
   image:
     needs: build
-    # arm64 chroot through the host's qemu-user-static binfmt (F flag)
     runs-on: ubuntu-24.04-arm
     container:
       image: ubuntu:24.04
-      options: --privileged -v /home/jey/ci-cache:/cache
+      options: --privileged
     timeout-minutes: 120
     env:
       GH_REPO: ${{ github.repository }}
@@ -184,9 +144,6 @@ jobs:
 
       - name: Install tools
         run: |
-          rm -f /etc/apt/apt.conf.d/docker-clean
-          mkdir -p /cache/apt/partial
-          echo 'Dir::Cache::archives "/cache/apt";' > /etc/apt/apt.conf.d/90cache
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y libarchive-tools lz4 zip curl gh \
             python3 ca-certificates xz-utils make clang lld
@@ -196,13 +153,8 @@ jobs:
 
       - name: Build the root filesystem
         run: |
-          # Downloaded again only when the server's copy is newer
-          T=/cache/alarm/ArchLinuxARM-aarch64-latest.tar.gz
-          mkdir -p /cache/alarm
-          if [ -f "$T" ]; then curl -fsSL -z "$T" -o "$T.new" http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
-          else curl -fsSL -o "$T.new" http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz; fi
-          [ -s "$T.new" ] && mv "$T.new" "$T"; rm -f "$T.new"
-          PKG_CACHE=/cache/pacman rootfs/arch-install.sh "$T" \
+          curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz -o ArchLinuxARM-aarch64-latest.tar.gz
+          rootfs/arch-install.sh ArchLinuxARM-aarch64-latest.tar.gz \
             "$(ls artifact/linux-gts7xl-*.pkg.tar.gz)" "$PWD/rootfs.tar.gz"
 
       - name: Package for TWRP and Odin
