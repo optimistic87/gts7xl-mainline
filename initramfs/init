@@ -6,19 +6,21 @@ mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev
 mkdir -p /dev/pts /sys/fs/pstore; mount -t devpts devpts /dev/pts; mount -t pstore pstore /sys/fs/pstore
 mount -t configfs configfs /sys/kernel/config
 G=/sys/kernel/config/usb_gadget/g1
-# usb retry below; the data switch has to be routed before the host can see us
-for i in 1 2 3 4 5 6 7 8; do [ -e /dev/i2c-0 ] && break; sleep 1; done
-/bin/usbroute > /dev/kmsg 2>&1
-mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.0 $G/functions/ncm.0
-echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct
-echo mainline > $G/strings/0x409/manufacturer; echo gts7xlwifi > $G/strings/0x409/product; echo gts7xl0001 > $G/strings/0x409/serialnumber
-echo bringup > $G/configs/c.1/strings/0x409/configuration
-ln -s $G/functions/acm.0 $G/configs/c.1/; ln -s $G/functions/ncm.0 $G/configs/c.1/
-for i in 1 2 3 4 5 6 7 8 9 10; do
-	udc=$(ls /sys/class/udc 2>/dev/null | head -1)
-	[ -n "$udc" ] && break; sleep 1
-done
-[ -n "$udc" ] && echo "$udc" > $G/UDC
+# Only route USB gadget manually when max77705_usbc has not put port0 into host mode
+for i in 1 2 3 4 5 6 7 8; do [ -e /dev/i2c-0 ] || [ -d /sys/class/typec/port0 ] && break; sleep 1; done
+if ! grep -q '\[host\]' /sys/class/typec/port0/data_role 2>/dev/null; then
+	[ ! -d /sys/class/typec/port0 ] && /bin/usbroute > /dev/kmsg 2>&1
+	mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.0 $G/functions/ncm.0
+	echo 0x1d6b > $G/idVendor; echo 0x0104 > $G/idProduct
+	echo mainline > $G/strings/0x409/manufacturer; echo gts7xlwifi > $G/strings/0x409/product; echo gts7xl0001 > $G/strings/0x409/serialnumber
+	echo bringup > $G/configs/c.1/strings/0x409/configuration
+	ln -s $G/functions/acm.0 $G/configs/c.1/; ln -s $G/functions/ncm.0 $G/configs/c.1/
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		udc=$(ls /sys/class/udc 2>/dev/null | head -1)
+		[ -n "$udc" ] && break; sleep 1
+	done
+	[ -n "$udc" ] && ! grep -q '\[host\]' /sys/class/typec/port0/data_role 2>/dev/null && echo "$udc" > $G/UDC
+fi
 ip addr add 172.16.42.1/24 dev usb0 2>/dev/null; ip link set usb0 up 2>/dev/null
 # Hand over to the system on userdata when it is present
 mkdir -p /mnt/r
