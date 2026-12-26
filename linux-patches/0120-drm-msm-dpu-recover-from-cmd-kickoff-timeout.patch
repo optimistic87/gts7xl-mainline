@@ -1,14 +1,12 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: avoid mid-frame CTL reset on DSC panel and use 250ms wait
+Subject: [PATCH] drm/msm/dpu: recover cleanly from cmd kickoff timeout on dual display
 
-Drop DPU_ENC_ERR_NEEDS_HW_RESET so CTL_SW_RESET never aborts an in-flight
-DSC packet mid-slice on s6tuum3 (which desyncs the panel DSC decoder into
-color snow), and raise wait timeout to 250ms so transient bus stalls finish
-via their real PP_DONE IRQ.
+Keep INTR_IDX_RDPTR registered, avoid mid-slice CTL_SW_RESET on s6tuum3 DSC,
+and clear -ETIMEDOUT after 250ms so DSI-1 never stalls alongside DisplayPort.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:04.983900498 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:07.749178081 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 14:36:02.706539664 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 14:36:05.395636277 +0000
 @@ -199,19 +199,14 @@
  			  phys_enc->hw_ctl->idx - CTL_0,
  			  cmd_enc->pp_timeout_report_cnt,
@@ -71,9 +69,9 @@ via their real PP_DONE IRQ.
  	} else if (!ret)
  		ret = 0;
  
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.723188273 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.749379925 +0000
-@@ -2729,10 +2729,10 @@
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 14:36:05.354593120 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 14:36:05.395872272 +0000
+@@ -2727,10 +2727,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
  
