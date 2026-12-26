@@ -34,7 +34,7 @@ jobs:
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu clang lld busybox-static \
             libwayland-dev liblz4-dev libwayland-bin wayland-protocols file xz-utils
           install -m755 /usr/bin/busybox /usr/local/lib/busybox-arm64
-          git clone --depth 1 https://googlesource.com mkbootimg-src
+          git clone --depth 1 https://android.googlesource.com/platform/system/tools/mkbootimg mkbootimg-src
           update-ccache-symlinks
           echo /usr/lib/ccache >> "$GITHUB_PATH"
 
@@ -47,7 +47,7 @@ jobs:
       - name: Fetch Linux and apply patches
         run: |
           git clone --depth 1 --branch "$KERNEL_TAG" \
-            https://kernel.org linux
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git linux
           cd linux
           git config user.name ci
           git config user.email ci@example.invalid
@@ -77,7 +77,7 @@ jobs:
           ../rootfs/stage2/build.sh "$INITRAMFS/s1/s1ui" ../modules.tar.gz ../stage2.tar.gz
           TAG="installer-${GITHUB_RUN_ID}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          echo "https://github.com{GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" > "$INITRAMFS/s1/stage2.url"
+          echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" > "$INITRAMFS/s1/stage2.url"
           sha256sum ../stage2.tar.gz | cut -d' ' -f1 > "$INITRAMFS/s1/stage2.sha256"
           stat -c %s ../stage2.tar.gz > "$INITRAMFS/s1/stage2.size"
           make -s O=build -j"$(nproc)" Image
@@ -103,15 +103,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" stage2.tar.gz --prerelease --clobber \
+          gh release create "$TAG" stage2.tar.gz --prerelease \
             --title "Installer $TAG" \
             --notes "Downloaded by the boot image built in this run. Contains no Samsung or Qualcomm device firmware beyond the open linux-firmware files."
-          gh release view Installer >/dev/null 2>&1 || \
-            gh release create Installer --prerelease --title "RAM Installer manifest" \
-              --notes "Manifest for the latest RAM installer."
           gh release download Installer -p installer.json -O old.json 2>/dev/null || true
           python3 tools/installer-manifest.py old.json "$(sha256sum stage2.tar.gz | cut -d' ' -f1)" \
-            "https://github.com{GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" "$GITHUB_RUN_ID" > installer.json
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/stage2.tar.gz" "$GITHUB_RUN_ID" > installer.json
           gh release upload Installer installer.json --clobber
 
       - name: Publish the module repo
@@ -157,7 +154,7 @@ jobs:
 
       - name: Build the root filesystem
         run: |
-          curl -fsSL http://archlinuxarm.org -o ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fsSL http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz -o ArchLinuxARM-aarch64-latest.tar.gz
           rootfs/arch-install.sh ArchLinuxARM-aarch64-latest.tar.gz \
             "$(ls artifact/linux-gts7xl-*.pkg.tar.gz)" "$PWD/rootfs.tar.gz"
 
