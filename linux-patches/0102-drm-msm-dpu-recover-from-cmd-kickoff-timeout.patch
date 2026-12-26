@@ -1,14 +1,15 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: reset hung CTL while keeping RDPTR IRQ active on cmd timeout
+Subject: [PATCH] drm/msm/dpu: avoid mid-frame CTL reset on DSC panel and use 250ms wait
 
-Keep DPU_ENC_ERR_NEEDS_HW_RESET so dpu_encoder_prepare_for_kickoff() resets
-wedged CTL blocks via dpu_encoder_helper_hw_reset(), while keeping INTR_IDX_RDPTR
-registered and clearing -ETIMEDOUT after 65ms.
+Drop DPU_ENC_ERR_NEEDS_HW_RESET so CTL_SW_RESET never aborts an in-flight
+DSC packet mid-slice on s6tuum3 (which desyncs the panel DSC decoder into
+color snow), and raise wait timeout to 250ms so transient bus stalls finish
+via their real PP_DONE IRQ.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-25 18:31:47.639930995 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-25 18:31:49.240524692 +0000
-@@ -199,9 +199,6 @@
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:04.983900498 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:07.749178081 +0000
+@@ -199,19 +199,14 @@
  			  phys_enc->hw_ctl->idx - CTL_0,
  			  cmd_enc->pp_timeout_report_cnt,
  			  atomic_read(&phys_enc->pending_kickoff_cnt));
@@ -18,10 +19,10 @@ registered and clearing -ETIMEDOUT after 65ms.
  	}
  
  	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
-@@ -209,9 +206,10 @@
- 	/* request a ctl reset before the next kickoff */
- 	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
  
+-	/* request a ctl reset before the next kickoff */
+-	phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
+-
 -	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc, frame_event);
 +	dpu_encoder_frame_done_callback(phys_enc->parent, phys_enc,
 +			DPU_ENCODER_FRAME_EVENT_DONE);
@@ -31,16 +32,16 @@ registered and clearing -ETIMEDOUT after 65ms.
  }
  
  static int _dpu_encoder_phys_cmd_wait_for_idle(
-@@ -224,7 +222,7 @@
+@@ -224,7 +219,7 @@
  
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 65;
++	wait_info.timeout_ms = 250;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
-@@ -235,6 +233,10 @@
+@@ -235,6 +230,10 @@
  	else if (!ret)
  		cmd_enc->pp_timeout_report_cnt = 0;
  
@@ -51,12 +52,12 @@ registered and clearing -ETIMEDOUT after 65ms.
  	return ret;
  }
  
-@@ -650,15 +652,15 @@
+@@ -650,15 +649,15 @@
  
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 65;
++	wait_info.timeout_ms = 250;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_CTL_START],
@@ -70,8 +71,8 @@ registered and clearing -ETIMEDOUT after 65ms.
  	} else if (!ret)
  		ret = 0;
  
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-25 18:31:49.212968156 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-25 18:31:49.240728603 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.723188273 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.749379925 +0000
 @@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
