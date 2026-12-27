@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import glob, os, select, subprocess, time
+import glob, os, select, time
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -26,32 +26,9 @@ def dp_connected():
 def focus_is_dsi():
     try:
         val = open(FOCUS_FILE).read().strip()
-        if not val or val == "NONE":
-            return True
         return "DSI" in val
     except OSError:
-        # Пока расширение GNOME Shell не подхватилось после перевхода — не гасим при печати
-        return True
-
-def mutter_idle_sec():
-    try:
-        out = subprocess.check_output(
-            [
-                "gdbus", "call", "--session",
-                "--dest", "org.gnome.Mutter.IdleMonitor",
-                "--object-path", "/org/gnome/Mutter/IdleMonitor/Core",
-                "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime",
-            ],
-            stderr=subprocess.DEVNULL,
-            timeout=0.3,
-        ).decode()
-        # Вывод вида "(uint64 1234,)"
-        digits = "".join(ch for ch in out.split()[-1] if ch.isdigit())
-        if digits:
-            return int(digits) / 1000.0
-    except Exception:
-        pass
-    return None
+        return False
 
 def classify_input(sys_ev):
     try:
@@ -68,7 +45,7 @@ def classify_input(sys_ev):
         pass
     return None
 
-def find_dsi_monitor(display):
+def find_dsi_monitor_index(display):
     n = display.get_n_monitors()
     for i in range(n):
         mon = display.get_monitor(i)
@@ -76,24 +53,11 @@ def find_dsi_monitor(display):
             continue
         conn = getattr(mon, "get_connector", lambda: None)()
         if conn and "DSI" in conn:
-            return i, mon
+            return i
         geom = mon.get_geometry()
-        if {geom.width, geom.height} == {2800, 1752} or {geom.width, geom.height} == {1400, 876}:
-            return i, mon
-    return None, None
-
-def pointer_on_dsi(display, dsi_mon):
-    if not dsi_mon:
-        return False
-    seat = display.get_default_seat()
-    if not seat:
-        return False
-    ptr = seat.get_pointer()
-    if not ptr:
-        return False
-    _, x, y = ptr.get_position()
-    geom = dsi_mon.get_geometry()
-    return (geom.x <= x < geom.x + geom.width) and (geom.y <= y < geom.y + geom.height)
+        if {geom.width, geom.height} in ({2800, 1752}, {1400, 876}):
+            return i
+    return 0
 
 class AmoledBlankOverlay:
     def __init__(self):
@@ -152,10 +116,12 @@ class AmoledBlankOverlay:
         self._unblank()
         return True
 
-    def _blank(self, mon_idx):
-        if self.blanked or mon_idx is None:
+    def _blank(self):
+        if self.blanked:
             return
+        display = Gdk.Display.get_default()
         screen = Gdk.Screen.get_default()
+        mon_idx = find_dsi_monitor_index(display)
         self.win.show_all()
         self.win.fullscreen_on_monitor(screen, mon_idx)
         self.blanked = True
@@ -169,19 +135,7 @@ class AmoledBlankOverlay:
 
     def _tick(self):
         self._refresh_inputs()
-        display = Gdk.Display.get_default()
-        mon_idx, dsi_mon = find_dsi_monitor(display)
-        on_dsi = pointer_on_dsi(display, dsi_mon)
         dsi_focused = focus_is_dsi()
-
-        if on_dsi:
-            self.last_dsi_activity = time.monotonic()
-
-        # Если фокус на DSI-1 (или расширение ещё не загружено) — учитываем глобальный Mutter IdleMonitor
-        if dsi_focused:
-            m_idle = mutter_idle_sec()
-            if m_idle is not None and m_idle < 2.0:
-                self.last_dsi_activity = time.monotonic()
 
         dead = []
         if self.fds:
@@ -196,7 +150,7 @@ class AmoledBlankOverlay:
                     continue
                 if kind == "dsi_direct":
                     self.last_dsi_activity = time.monotonic()
-                elif kind == "keyboard" and (on_dsi or dsi_focused):
+                elif kind == "keyboard" and dsi_focused:
                     self.last_dsi_activity = time.monotonic()
         for dev in dead:
             try:
@@ -212,9 +166,9 @@ class AmoledBlankOverlay:
             self.dp_active = False
 
         idle_sec = time.monotonic() - self.last_dsi_activity
-        if conn and mon_idx is not None and not self.blanked and idle_sec >= IDLE_TIMEOUT_SEC:
-            self._blank(mon_idx)
-        elif self.blanked and (not conn or mon_idx is None or idle_sec < 1.0):
+        if conn and not self.blanked and idle_sec >= IDLE_TIMEOUT_SEC:
+            self._blank()
+        elif self.blanked and (not conn or idle_sec < 1.0):
             self._unblank()
 
         return True
