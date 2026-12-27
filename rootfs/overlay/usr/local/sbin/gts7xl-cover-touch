@@ -1,6 +1,10 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
-"""Switch the touchscreen off while the Book Cover is closed.
+"""Switch the touchscreen and the panel's light off while the Book Cover is closed.
+
+Closing the cover suspends the tablet, but the suspend itself takes a few
+seconds (delay locks, sleep hooks): blank the backlight at once so the screen
+goes dark the moment the cover is closed, and give it back on opening.
 
 The closed cover's keys press on the glass and registered as touches. The lid
 switch comes from the cover over pogo ("Samsung Book Cover Tablet Mode Switch",
@@ -13,6 +17,8 @@ COVER = "Samsung Book Cover Tablet Mode Switch"
 TOUCH = "STM FTS Touchscreen"
 EV_SW, SW_LID = 0x05, 0x00
 EVIOCGSW = 0x8000451b | (8 << 16)   # _IOR('E', 0x1b, 8 bytes)
+BACKLIGHT = "/sys/class/backlight/ae94000.dsi.0/bl_power"
+blanked = False
 
 
 def find(name):
@@ -25,7 +31,27 @@ def find(name):
     return None, None
 
 
+def set_light(closed):
+    """bl_power 4 (powerdown) on closing; back to 0 only if we blanked it, so a
+    screen the desktop switched off stays off"""
+    global blanked
+    try:
+        with open(BACKLIGHT) as f:
+            cur = f.read().strip()
+        if closed and cur == "0":
+            with open(BACKLIGHT, "w") as f:
+                f.write("4")
+            blanked = True
+        elif not closed and blanked:
+            with open(BACKLIGHT, "w") as f:
+                f.write("0")
+            blanked = False
+    except OSError:
+        pass
+
+
 def set_touch(closed):
+    set_light(closed)
     d, _ = find(TOUCH)
     if not d:
         return

@@ -1,6 +1,21 @@
 #!/bin/sh
-SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gts7xl-sensord-motion@mag gts7xl-sensord-motion@compass gts7xl-sensord-fs gts7xl-spen"
+# Sleep for the Tab S7+.
+#  - Wi-Fi: WIFI_IN_SLEEP in /etc/gts7xl/sleep.conf.
+#    "off" (default): soft-blocked for the sleep, back on after wake (it
+#    reconnects in a few seconds). Measured 2026-12-27: 39 mA asleep.
+#    "wow": stays connected in WoWLAN and wakes the tablet for packets to
+#    it (mail, messages). Costs 70-80 mA more today: ath11k's WoW does not
+#    hold on QCA6390 here (deauth on every resume, firmware reload on some),
+#    so the chip stays awake. Make "wow" the default once that is fixed.
+#    (Removing the PCIe root port, the first approach, crashed Samsung's
+#    Wi-Fi firmware and hung the SoC.)
+#  - Sensors: the DSP streams wake the CPU many times a second.
+#    The file service goes too: the SLPI calls it during suspend, and with
+#    the server frozen sensor_process crashes and restarts on wake.
+SENSORS="gts7xl-sensord-accel gts7xl-sensord-light gts7xl-sensord-motion@gyro gts7xl-sensord-motion@mag gts7xl-sensord-motion@compass gts7xl-sensord-fs"
 STATE=/run/gts7xl-sleep
+WIFI_IN_SLEEP=off
+[ -r /etc/gts7xl/sleep.conf ] && . /etc/gts7xl/sleep.conf
 case "$1/$2" in
 pre/*)
 	mkdir -p $STATE
@@ -8,13 +23,23 @@ pre/*)
 		systemctl -q is-active "$s" && echo "$s"
 	done > $STATE/sensors
 	[ -s $STATE/sensors ] && systemctl stop $(cat $STATE/sensors)
-	if [ -e /sys/bus/pci/devices/0000:00:00.0/remove ]; then
-		echo 1 > /sys/bus/pci/devices/0000:00:00.0/remove && touch $STATE/pci
+	if [ "$WIFI_IN_SLEEP" = wow ]; then
+		for phy in /sys/class/ieee80211/*; do
+			[ -e "$phy" ] || continue
+			set --
+			for net in "$phy"/device/net/*; do
+				[ -e "$net/address" ] && set -- "$@" "$(cat "$net/address")"
+			done
+			iw phy "${phy##*/}" wowlan enable disconnect magic-packet gtk-rekey-failure \
+				${1:+patterns "$@"} 2>/dev/null
+		done
+	elif ! rfkill -n -o SOFT list wlan | grep -q '^blocked'; then
+		rfkill block wlan && touch $STATE/wifi
 	fi
 	;;
 post/*)
-	[ -e $STATE/pci ] && echo 1 > /sys/bus/pci/rescan
-	rm -f $STATE/pci
+	[ -e $STATE/wifi ] && rfkill unblock wlan
+	rm -f $STATE/wifi
 	[ -s $STATE/sensors ] && systemctl start --no-block $(cat $STATE/sensors)
 	rm -f $STATE/sensors
 	;;
