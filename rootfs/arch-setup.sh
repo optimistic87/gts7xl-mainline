@@ -209,3 +209,10 @@ if [ "$(findmnt -no FSTYPE / 2>/dev/null)" = btrfs ]; then
 	systemctl enable snapper-cleanup.timer
 fi
 printf '\nuser ALL=(ALL:ALL) NOPASSWD: /usr/local/sbin/gts7xl-spen-ctl, /usr/local/sbin/gts7xl-bt-hid, /usr/local/sbin/gts7xl-usb-hid\n' >> /etc/sudoers
+
+# Очищаем кэш пакетов pacman (~800 МБ) и неиспользуемые прошивки ПК-железа (~350 МБ)
+rm -rf /var/cache/pacman/pkg/* /tmp/* /var/tmp/*
+rm -rf /usr/lib/firmware/amdgpu /usr/lib/firmware/radeon /usr/lib/firmware/nvidia \
+       /usr/lib/firmware/intel /usr/lib/firmware/iwlwifi* /usr/lib/firmware/mellanox \
+       /usr/lib/firmware/marvell /usr/lib/firmware/qlogic /usr/lib/firmware/netronome \
+       /usr/lib/firmware/liquidio /usr/lib/firmware/bnx2* /usr/lib/firmware/cxgb*
