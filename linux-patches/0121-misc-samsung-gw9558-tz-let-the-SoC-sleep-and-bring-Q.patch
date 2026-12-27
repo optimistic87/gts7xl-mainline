@@ -1,0 +1,182 @@
+From c36963abe56b0fbdfd1a6179f07460ae55a086ea Mon Sep 17 00:00:00 2001
+From: JeyKul <77121325+JeyKul@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 03:53:02 +0100
+Subject: [PATCH] misc: samsung-gw9558-tz: let the SoC sleep, and bring QUP0 up
+ in order
+
+The driver took QUP wrapper 0's core clocks, the QUP interconnect paths
+and a CX vote at probe and never gave them back: with it loaded the SoC
+never reached CX collapse or DDR self-refresh in suspend (aosd/cxsd/ddr
+0; after rmmod 116.8 s of a 120 s suspend). Release them in system
+suspend and take them again on resume; nothing loads the TA or captures
+while the system sleeps.
+
+The wrapper core clock source is an RPMh resource (BCM QUP0) reached
+through the qup-core path. Probe enabled the GCC branches before voting
+it, which only worked while the bootloader's votes were still in place:
+after sync_state, and on every resume, core and core-2x stayed "stuck
+off" (-EBUSY). Vote the paths first, then the wrapper AHB and core clocks;
+release in the opposite order. Also undo the core clocks on unbind, and
+set drvdata for the PM callbacks.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SnjAfmLzCSJZoaKJ72cSGd
+---
+ drivers/misc/samsung-gw9558-tz.c | 90 ++++++++++++++++++++++++++++++--
+ 1 file changed, 85 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/misc/samsung-gw9558-tz.c b/drivers/misc/samsung-gw9558-tz.c
+index d7e6ff96f8bb..fc9e70fea6f4 100644
+--- a/drivers/misc/samsung-gw9558-tz.c
++++ b/drivers/misc/samsung-gw9558-tz.c
+@@ -60,6 +60,7 @@ struct gw9558 {
+ 	struct mutex lock;
+ 	bool powered;
+ 	bool clk_on;
++	bool clk_was_on;		/* SE clock state across system sleep */
+ 	int sensortype;
+ 	const char *position;
+ 	const char *rb;
+@@ -113,6 +114,31 @@ static int gw9558_clk(struct gw9558 *gf, bool on)
+ 	return 0;
+ }
+ 
++/*
++ * QUP wrapper 0 for TrustZone: its core branches only come up while the
++ * wrapper's AHB clocks run. At boot the bootloader and the I2C/UART drivers
++ * keep those on; after a system sleep they may be idle, and core-2x then
++ * stays "stuck off". Take AHB first, give it back last.
++ */
++static int gw9558_core_on(struct gw9558 *gf)
++{
++	int ret;
++
++	ret = clk_bulk_prepare_enable(2, &gf->clks[1]);	/* m-ahb, s-ahb */
++	if (ret)
++		return ret;
++	ret = clk_bulk_prepare_enable(ARRAY_SIZE(gf->core_clks), gf->core_clks);
++	if (ret)
++		clk_bulk_disable_unprepare(2, &gf->clks[1]);
++	return ret;
++}
++
++static void gw9558_core_disable(struct gw9558 *gf)
++{
++	clk_bulk_disable_unprepare(ARRAY_SIZE(gf->core_clks), gf->core_clks);
++	clk_bulk_disable_unprepare(2, &gf->clks[1]);
++}
++
+ static long gw9558_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ {
+ 	struct gw9558 *gf = container_of(file->private_data, struct gw9558, misc);
+@@ -246,6 +272,14 @@ static void gw9558_off(void *data)
+ 	gw9558_power(gf, false);
+ }
+ 
++/* Undo the wrapper clocks taken in probe (the paths and CX vote are devm) */
++static void gw9558_core_off(void *data)
++{
++	struct gw9558 *gf = data;
++
++	gw9558_core_disable(gf);
++}
++
+ static void gw9558_misc_deregister(void *data)
+ {
+ 	misc_deregister(data);
+@@ -267,6 +301,7 @@ static int gw9558_probe(struct platform_device *pdev)
+ 	if (!gf)
+ 		return -ENOMEM;
+ 	gf->dev = dev;
++	platform_set_drvdata(pdev, gf);
+ 	gf->sensortype = SENSOR_UNKNOWN;
+ 	mutex_init(&gf->lock);
+ 
+@@ -289,20 +324,25 @@ static int gw9558_probe(struct platform_device *pdev)
+ 	 * clocks, the QUP interconnect paths and CX up, as downstream's QUP
+ 	 * driver does for SE7 on Android.
+ 	 */
+-	gf->core_clks[0].id = "core-2x";
+-	gf->core_clks[1].id = "core";
++	/* core before core-2x, like the bootloader leaves them */
++	gf->core_clks[0].id = "core";
++	gf->core_clks[1].id = "core-2x";
+ 	ret = devm_clk_bulk_get_optional(dev, ARRAY_SIZE(gf->core_clks), gf->core_clks);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "wrapper core clocks\n");
+-	ret = clk_bulk_prepare_enable(ARRAY_SIZE(gf->core_clks), gf->core_clks);
+-	if (ret)
+-		return ret;
++	/* The QUP core clock source is an RPMh resource (BCM QUP0): vote it first */
+ 	for (i = 0; i < ARRAY_SIZE(gw9558_icc_names); i++) {
+ 		gf->icc[i] = devm_of_icc_get(dev, gw9558_icc_names[i]);
+ 		if (IS_ERR(gf->icc[i]))
+ 			return dev_err_probe(dev, PTR_ERR(gf->icc[i]), "%s\n", gw9558_icc_names[i]);
+ 		icc_set_bw(gf->icc[i], kBps_to_icc(76800), kBps_to_icc(76800));
+ 	}
++	ret = gw9558_core_on(gf);
++	if (ret)
++		return ret;
++	ret = devm_add_action_or_reset(dev, gw9558_core_off, gf);
++	if (ret)
++		return ret;
+ 	ret = devm_pm_runtime_enable(dev);
+ 	if (ret)
+ 		return ret;
+@@ -339,6 +379,45 @@ static int gw9558_probe(struct platform_device *pdev)
+ 	return devm_add_action_or_reset(dev, gw9558_unregister_class_dev, gf->class_dev);
+ }
+ 
++/*
++ * The wrapper clocks, QUP paths and CX vote taken at probe keep the SoC out
++ * of CX collapse and DDR self-refresh. Nothing loads the TA or captures while
++ * the system sleeps, so give them all back and restore them on resume.
++ */
++static int gw9558_suspend(struct device *dev)
++{
++	struct gw9558 *gf = dev_get_drvdata(dev);
++	int i;
++
++	guard(mutex)(&gf->lock);
++	gf->clk_was_on = gf->clk_on;
++	gw9558_clk(gf, false);
++	for (i = 0; i < ARRAY_SIZE(gf->icc); i++)
++		icc_set_bw(gf->icc[i], 0, 0);
++	gw9558_core_disable(gf);
++	pm_runtime_put_sync(dev);
++	return 0;
++}
++
++static int gw9558_resume(struct device *dev)
++{
++	struct gw9558 *gf = dev_get_drvdata(dev);
++	int i, ret;
++
++	guard(mutex)(&gf->lock);
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret)
++		dev_warn(dev, "power domain: %d\n", ret);
++	for (i = 0; i < ARRAY_SIZE(gf->icc); i++)
++		icc_set_bw(gf->icc[i], kBps_to_icc(76800), kBps_to_icc(76800));
++	ret = gw9558_core_on(gf);
++	if (ret)
++		return ret;
++	return gf->clk_was_on ? gw9558_clk(gf, true) : 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(gw9558_pm_ops, gw9558_suspend, gw9558_resume);
++
+ static const struct of_device_id gw9558_of_match[] = {
+ 	{ .compatible = "samsung,gw9558-tz" },
+ 	{ }
+@@ -350,6 +429,7 @@ static struct platform_driver gw9558_driver = {
+ 	.driver = {
+ 		.name = "samsung-gw9558-tz",
+ 		.of_match_table = gw9558_of_match,
++		.pm = pm_sleep_ptr(&gw9558_pm_ops),
+ 	},
+ };
+ 
+-- 
+2.98.0
+
