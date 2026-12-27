@@ -188,6 +188,7 @@ sed -i 's/^#\?AutoEnable=.*/AutoEnable=true/' /etc/bluetooth/main.conf
 mkdir -p /etc/udev/rules.d; ln -sf /dev/null /etc/udev/rules.d/90-alsa-restore.rules
 cp -a /etc/skel/.local "/home/$NEW_USER/"
 chown -R "$NEW_USER:$NEW_USER" "/home/$NEW_USER"
+usermod -aG input "$NEW_USER" 2>/dev/null || true
 dconf update
 chmod 0440 /etc/sudoers.d/99-gts7xl-dpu-perf 2>/dev/null || true
 if [ -f /tmp/linux-gts7xl.pkg.tar.gz ]; then
