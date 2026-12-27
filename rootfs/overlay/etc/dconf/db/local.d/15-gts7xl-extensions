@@ -1,0 +1,2 @@
+[org/gnome/shell]
+enabled-extensions=['dash-to-panel@https://github.com', 'fpspot@gts7xl', 'dsi-activity@gts7xl']
