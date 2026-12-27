@@ -6,38 +6,47 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 IDLE_TIMEOUT_SEC = 60
-DP_STATUS = "/sys/class/drm/card2-DP-1/status"
 
 def dp_connected():
-    try:
-        return open(DP_STATUS).read().strip() == "connected"
-    except OSError:
-        return False
-
-def open_tablet_inputs():
-    fds = []
-    for sys_ev in sorted(glob.glob("/sys/class/input/event*")):
+    for path in glob.glob("/sys/class/drm/card*-DP-1/status"):
         try:
-            name = open(os.path.join(sys_ev, "device/name")).read().strip()
-            if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
-                dev = "/dev/input/" + os.path.basename(sys_ev)
-                fds.append(os.open(dev, os.O_RDONLY | os.O_NONBLOCK))
+            if open(path).read().strip() == "connected":
+                return True
         except OSError:
             pass
-    return fds
+    return False
 
-def find_dsi_monitor_index(display):
+def find_dsi_monitor(display):
     n = display.get_n_monitors()
     for i in range(n):
         mon = display.get_monitor(i)
-        if mon and mon.is_primary():
-            return i
-    return 0
+        if not mon:
+            continue
+        conn = getattr(mon, "get_connector", lambda: None)()
+        if conn and "DSI" in conn:
+            return i, mon
+        geom = mon.get_geometry()
+        if {geom.width, geom.height} == {2800, 1752} or {geom.width, geom.height} == {1400, 876}:
+            return i, mon
+    return None, None
+
+def pointer_on_dsi(display, dsi_mon):
+    if not dsi_mon:
+        return False
+    seat = display.get_default_seat()
+    if not seat:
+        return False
+    ptr = seat.get_pointer()
+    if not ptr:
+        return False
+    _, x, y = ptr.get_position()
+    geom = dsi_mon.get_geometry()
+    return (geom.x <= x < geom.x + geom.width) and (geom.y <= y < geom.y + geom.height)
 
 class AmoledBlankOverlay:
     def __init__(self):
-        self.fds = open_tablet_inputs()
-        self.last_touch = time.monotonic()
+        self.fds = {}
+        self.last_dsi_activity = time.monotonic()
         self.blanked = False
         self.dp_active = False
 
@@ -67,7 +76,20 @@ class AmoledBlankOverlay:
         self.win.connect("enter-notify-event", self._on_wake_event)
         self.win.connect("realize", self._on_realize)
 
+        self._refresh_inputs()
         GLib.timeout_add(500, self._tick)
+
+    def _refresh_inputs(self):
+        for sys_ev in sorted(glob.glob("/sys/class/input/event*")):
+            dev = "/dev/input/" + os.path.basename(sys_ev)
+            if dev in self.fds:
+                continue
+            try:
+                name = open(os.path.join(sys_ev, "device/name")).read().strip()
+                if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
+                    self.fds[dev] = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                pass
 
     def _on_realize(self, widget):
         gdk_win = widget.get_window()
@@ -76,16 +98,14 @@ class AmoledBlankOverlay:
             gdk_win.set_cursor(cursor)
 
     def _on_wake_event(self, *_args):
-        self.last_touch = time.monotonic()
+        self.last_dsi_activity = time.monotonic()
         self._unblank()
         return True
 
-    def _blank(self):
-        if self.blanked:
+    def _blank(self, mon_idx):
+        if self.blanked or mon_idx is None:
             return
-        display = Gdk.Display.get_default()
         screen = Gdk.Screen.get_default()
-        mon_idx = find_dsi_monitor_index(display)
         self.win.show_all()
         self.win.fullscreen_on_monitor(screen, mon_idx)
         self.blanked = True
@@ -98,29 +118,40 @@ class AmoledBlankOverlay:
         self.blanked = False
 
     def _tick(self):
-        if not self.fds:
-            self.fds = open_tablet_inputs()
+        self._refresh_inputs()
+        dead = []
         if self.fds:
-            r, _, _ = select.select(self.fds, [], [], 0)
+            r, _, _ = select.select(list(self.fds.values()), [], [], 0)
             if r:
-                for fd in r:
-                    try:
-                        os.read(fd, 4096)
-                    except OSError:
-                        pass
-                self.last_touch = time.monotonic()
+                for dev, fd in self.fds.items():
+                    if fd in r:
+                        try:
+                            os.read(fd, 4096)
+                        except OSError:
+                            dead.append(dev)
+                self.last_dsi_activity = time.monotonic()
+        for dev in dead:
+            try:
+                os.close(self.fds.pop(dev))
+            except OSError:
+                pass
+
+        display = Gdk.Display.get_default()
+        mon_idx, dsi_mon = find_dsi_monitor(display)
+        if pointer_on_dsi(display, dsi_mon):
+            self.last_dsi_activity = time.monotonic()
 
         conn = dp_connected()
         if conn and not self.dp_active:
             self.dp_active = True
-            self.last_touch = time.monotonic()
+            self.last_dsi_activity = time.monotonic()
         elif not conn and self.dp_active:
             self.dp_active = False
 
-        idle_sec = time.monotonic() - self.last_touch
-        if conn and not self.blanked and idle_sec >= IDLE_TIMEOUT_SEC:
-            self._blank()
-        elif self.blanked and (not conn or idle_sec < 1.0):
+        idle_sec = time.monotonic() - self.last_dsi_activity
+        if conn and mon_idx is not None and not self.blanked and idle_sec >= IDLE_TIMEOUT_SEC:
+            self._blank(mon_idx)
+        elif self.blanked and (not conn or mon_idx is None or idle_sec < 1.0):
             self._unblank()
 
         return True
