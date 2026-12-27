@@ -1,0 +1,128 @@
+From ca7da9dd1c221932ba97141ed3d5a7f27fda5c9b Mon Sep 17 00:00:00 2001
+From: JeyKul <77121325+JeyKul@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:11:55 +0100
+Subject: [PATCH] drm/panel: s6tuum3: switch the OLED supply off with the panel
+
+The bootloader turns on the panel's power (stock fixed_reg_octavdd,
+GPIO 135, the vddlcd supply of its DSI panel node) and nothing ever
+turned it off again: with the screen off and through suspend it cost
+about 100 mA (180 -> 65-104 mA awake with the display off, measured on
+the fuel gauge). Describe it as a fixed regulator and give the panel an
+optional octa supply: on before vddio in prepare, off 10 ms after reset
+in unprepare, like stock's supply-post-on/pre-off-sleep. regulator-boot-on
+keeps the bootloader's picture until the first prepare.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01SnjAfmLzCSJZoaKJ72cSGd
+---
+ .../dts/qcom/sm8250-samsung-gts7xlwifi.dts    | 10 ++++++
+ drivers/gpu/drm/panel/panel-samsung-s6tuum3.c | 32 +++++++++++++++++--
+ 2 files changed, 40 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8250-samsung-gts7xlwifi.dts b/arch/arm64/boot/dts/qcom/sm8250-samsung-gts7xlwifi.dts
+index ab750683eedd..7777e543a163 100644
+--- a/arch/arm64/boot/dts/qcom/sm8250-samsung-gts7xlwifi.dts
++++ b/arch/arm64/boot/dts/qcom/sm8250-samsung-gts7xlwifi.dts
+@@ -157,6 +157,15 @@ pogo_vdd: pogo-vdd-regulator {
+ 		gpio = <&tlmm 70 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 	};
++
++	/* Stock fixed_reg_octavdd: the OLED panel's power, vddlcd of the panel */
++	octa_vdd: octa-vdd-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "octa_vdd";
++		gpio = <&tlmm 135 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-boot-on;
++	};
+ };
+ 
+ &pon {
+@@ -627,6 +636,7 @@ panel@0 {
+ 		compatible = "samsung,s6tuum3";
+ 		reg = <0>;
+ 		vddio-supply = <&vreg_l14a_1p8>;
++		octa-supply = <&octa_vdd>;
+ 		reset-gpios = <&tlmm 82 GPIO_ACTIVE_LOW>;
+ 		tcon-ready-gpios = <&tlmm 26 GPIO_ACTIVE_HIGH>;
+ 		pinctrl-names = "default";
+diff --git a/drivers/gpu/drm/panel/panel-samsung-s6tuum3.c b/drivers/gpu/drm/panel/panel-samsung-s6tuum3.c
+index acf3e46fd0df..2e67d9cf6902 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-s6tuum3.c
++++ b/drivers/gpu/drm/panel/panel-samsung-s6tuum3.c
+@@ -59,6 +59,7 @@ struct s6tuum3 {
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
+ 	struct regulator *vddio;
++	struct regulator *octa;		/* OLED power (stock octa-vdd), optional */
+ 	struct gpio_desc *reset;
+ 	struct gpio_desc *tcon_ready;
+ 	struct drm_dsc_config dsc;
+@@ -134,9 +135,15 @@ static int s6tuum3_prepare(struct drm_panel *panel)
+ 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+ 	int i, ret;
+ 
++	if (ctx->octa) {
++		ret = regulator_enable(ctx->octa);
++		if (ret)
++			return ret;
++	}
+ 	ret = regulator_enable(ctx->vddio);
+ 	if (ret)
+-		return ret;
++		goto err_octa;
++	/* Stock qcom,supply-post-on-sleep for vddlcd (octa-vdd) */
+ 	msleep(10);
+ 
+ 	/* Commands can't reach a panel held in reset, and it is already dark */
+@@ -221,10 +228,16 @@ static int s6tuum3_prepare(struct drm_panel *panel)
+ 		dev_err(&ctx->dsi->dev, "panel init failed: %d\n", dsi_ctx.accum_err);
+ 		gpiod_set_value_cansleep(ctx->reset, 1);
+ 		regulator_disable(ctx->vddio);
+-		return dsi_ctx.accum_err;
++		ret = dsi_ctx.accum_err;
++		goto err_octa;
+ 	}
+ 
+ 	return 0;
++
++err_octa:
++	if (ctx->octa)
++		regulator_disable(ctx->octa);
++	return ret;
+ }
+ 
+ /* Level 0 nearly blanks the panel: map 0..max onto min_brightness..max */
+@@ -300,6 +313,14 @@ static int s6tuum3_unprepare(struct drm_panel *panel)
+ 	mipi_dsi_msleep(&dsi_ctx, 100);
+ 	gpiod_set_value_cansleep(ctx->reset, 1);
+ 	regulator_disable(ctx->vddio);
++	/*
++	 * The OLED supply stays on otherwise: about 100 mA with the screen off
++	 * and through suspend. Stock: qcom,supply-pre-off-sleep 10 ms.
++	 */
++	if (ctx->octa) {
++		msleep(10);
++		regulator_disable(ctx->octa);
++	}
+ 
+ 	return 0;
+ }
+@@ -439,6 +460,13 @@ static int s6tuum3_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx->vddio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->vddio), "failed to get vddio\n");
+ 
++	ctx->octa = devm_regulator_get_optional(dev, "octa");
++	if (IS_ERR(ctx->octa)) {
++		if (PTR_ERR(ctx->octa) != -ENODEV)
++			return dev_err_probe(dev, PTR_ERR(ctx->octa), "failed to get octa\n");
++		ctx->octa = NULL;
++	}
++
+ 	ctx->reset = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
+ 	if (IS_ERR(ctx->reset))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset), "failed to get reset\n");
+-- 
+2.98.0
+
