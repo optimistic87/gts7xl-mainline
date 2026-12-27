@@ -1,0 +1,6 @@
+{
+  "uuid": "dsi-activity@gts7xl",
+  "name": "GTS7XL Built-in Display Focus Tracker",
+  "description": "Tracks whether the focused window is on DSI-1 for AMOLED idle blanking",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}

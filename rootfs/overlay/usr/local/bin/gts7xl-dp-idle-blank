@@ -6,6 +6,13 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 IDLE_TIMEOUT_SEC = 60
+FOCUS_FILE = f"/run/user/{os.getuid()}/gts7xl-focus-mon"
+IGNORED_DEVICES = {
+    "pm8941_pwrkey",
+    "gpio-keys",
+    "Samsung Book Cover Tablet Mode Switch",
+    "qcom-spmi-pon",
+}
 
 def dp_connected():
     for path in glob.glob("/sys/class/drm/card*-DP-1/status"):
@@ -15,6 +22,27 @@ def dp_connected():
         except OSError:
             pass
     return False
+
+def focus_is_dsi():
+    try:
+        return "DSI" in open(FOCUS_FILE).read().strip()
+    except OSError:
+        return False
+
+def classify_input(sys_ev):
+    try:
+        name = open(os.path.join(sys_ev, "device/name")).read().strip()
+        if name in IGNORED_DEVICES:
+            return None
+        if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
+            return "dsi_direct"
+        key_caps = open(os.path.join(sys_ev, "device/capabilities/key")).read().strip()
+        words = [int(w, 16) for w in key_caps.split()]
+        if len(words) >= 2 and any(words):
+            return "keyboard"
+    except OSError:
+        pass
+    return None
 
 def find_dsi_monitor(display):
     n = display.get_n_monitors()
@@ -45,7 +73,7 @@ def pointer_on_dsi(display, dsi_mon):
 
 class AmoledBlankOverlay:
     def __init__(self):
-        self.fds = {}
+        self.fds = {}  # dev -> (fd, kind)
         self.last_dsi_activity = time.monotonic()
         self.blanked = False
         self.dp_active = False
@@ -65,13 +93,11 @@ class AmoledBlankOverlay:
         self.win.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK |
             Gdk.EventMask.TOUCH_MASK |
-            Gdk.EventMask.KEY_PRESS_MASK |
             Gdk.EventMask.POINTER_MOTION_MASK |
             Gdk.EventMask.ENTER_NOTIFY_MASK
         )
         self.win.connect("button-press-event", self._on_wake_event)
         self.win.connect("touch-event", self._on_wake_event)
-        self.win.connect("key-press-event", self._on_wake_event)
         self.win.connect("motion-notify-event", self._on_wake_event)
         self.win.connect("enter-notify-event", self._on_wake_event)
         self.win.connect("realize", self._on_realize)
@@ -84,12 +110,12 @@ class AmoledBlankOverlay:
             dev = "/dev/input/" + os.path.basename(sys_ev)
             if dev in self.fds:
                 continue
-            try:
-                name = open(os.path.join(sys_ev, "device/name")).read().strip()
-                if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
-                    self.fds[dev] = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
-            except OSError:
-                pass
+            kind = classify_input(sys_ev)
+            if kind:
+                try:
+                    self.fds[dev] = (os.open(dev, os.O_RDONLY | os.O_NONBLOCK), kind)
+                except OSError:
+                    pass
 
     def _on_realize(self, widget):
         gdk_win = widget.get_window()
@@ -119,27 +145,32 @@ class AmoledBlankOverlay:
 
     def _tick(self):
         self._refresh_inputs()
-        dead = []
-        if self.fds:
-            r, _, _ = select.select(list(self.fds.values()), [], [], 0)
-            if r:
-                for dev, fd in self.fds.items():
-                    if fd in r:
-                        try:
-                            os.read(fd, 4096)
-                        except OSError:
-                            dead.append(dev)
-                self.last_dsi_activity = time.monotonic()
-        for dev in dead:
-            try:
-                os.close(self.fds.pop(dev))
-            except OSError:
-                pass
-
         display = Gdk.Display.get_default()
         mon_idx, dsi_mon = find_dsi_monitor(display)
-        if pointer_on_dsi(display, dsi_mon):
+        on_dsi = pointer_on_dsi(display, dsi_mon)
+        if on_dsi:
             self.last_dsi_activity = time.monotonic()
+
+        dead = []
+        if self.fds:
+            fd_map = {fd: (dev, kind) for dev, (fd, kind) in self.fds.items()}
+            r, _, _ = select.select(list(fd_map.keys()), [], [], 0)
+            for fd in r:
+                dev, kind = fd_map[fd]
+                try:
+                    os.read(fd, 4096)
+                except OSError:
+                    dead.append(dev)
+                    continue
+                if kind == "dsi_direct":
+                    self.last_dsi_activity = time.monotonic()
+                elif kind == "keyboard" and (on_dsi or focus_is_dsi()):
+                    self.last_dsi_activity = time.monotonic()
+        for dev in dead:
+            try:
+                os.close(self.fds.pop(dev)[0])
+            except OSError:
+                pass
 
         conn = dp_connected()
         if conn and not self.dp_active:
