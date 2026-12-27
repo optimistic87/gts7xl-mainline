@@ -1,14 +1,13 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: avoid mid-frame CTL reset on DSC panel and use 250ms wait
+Subject: [PATCH] drm/msm/dpu: nudge CTL via trigger_pending on cmd kickoff timeout
 
-Drop DPU_ENC_ERR_NEEDS_HW_RESET so CTL_SW_RESET never aborts an in-flight
-DSC packet mid-slice on s6tuum3 (which desyncs the panel DSC decoder into
-color snow), and raise wait timeout to 250ms so transient bus stalls finish
-via their real PP_DONE IRQ.
+Avoid CTL_SW_RESET (which wipes DSC/INTF state and causes color snow on
+s6tuum3) and instead pulse hw_ctl->ops.trigger_pending() when a 250ms
+kickoff wait expires so DSI-1 un-wedges cleanly alongside DisplayPort.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:04.983900498 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-26 13:43:07.749178081 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-27 12:36:19.363641325 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-27 12:36:20.867109185 +0000
 @@ -199,19 +199,14 @@
  			  phys_enc->hw_ctl->idx - CTL_0,
  			  cmd_enc->pp_timeout_report_cnt,
@@ -41,18 +40,20 @@ via their real PP_DONE IRQ.
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
-@@ -235,6 +230,10 @@
+@@ -235,6 +230,12 @@
  	else if (!ret)
  		cmd_enc->pp_timeout_report_cnt = 0;
  
 +	if (ret == -ETIMEDOUT) {
++		if (phys_enc->hw_ctl && phys_enc->hw_ctl->ops.trigger_pending)
++			phys_enc->hw_ctl->ops.trigger_pending(phys_enc->hw_ctl);
 +		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
 +		ret = 0;
 +	}
  	return ret;
  }
  
-@@ -650,15 +649,15 @@
+@@ -650,15 +651,15 @@
  
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
@@ -71,8 +72,8 @@ via their real PP_DONE IRQ.
  	} else if (!ret)
  		ret = 0;
  
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.723188273 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-26 13:43:07.749379925 +0000
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 12:36:20.831684913 +0000
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 12:36:20.868989032 +0000
 @@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
