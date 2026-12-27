@@ -1,9 +1,9 @@
-From: JeyKul <77121325+JeyKul@users.noreply.github.com>
+From: JeyKul <77121325+JeyKul@https://github.com>
 Subject: [PATCH] misc: add samsung-gw9558-tz and gts7xl-qsee fingerprint drivers for v7.3
 
 ---
---- a/drivers/misc/Kconfig	2026-12-27 16:30:03.632026337 +0000
-+++ b/drivers/misc/Kconfig	2026-12-27 16:30:06.154899948 +0000
+--- a/drivers/misc/Kconfig	2026-12-27 16:38:25.063581910 +0000
++++ b/drivers/misc/Kconfig	2026-12-27 16:38:27.537422424 +0000
 @@ -568,6 +568,21 @@
  	    - lan966x-miim (MDIO_MSCC_MIIM)
  	    - lan966x-switch (LAN966X_SWITCH)
@@ -35,8 +35,8 @@ Subject: [PATCH] misc: add samsung-gw9558-tz and gts7xl-qsee fingerprint drivers
 +obj-$(CONFIG_SAMSUNG_GW9558_TZ)	+= samsung-gw9558-tz.o
 +obj-$(CONFIG_GTS7XL_QSEE)	+= gts7xl-qsee.o
 --- /dev/null
-+++ b/drivers/misc/samsung-gw9558-tz.c	2026-12-27 15:42:36.438439166 +0000
-+++ b/drivers/misc/samsung-gw9558-tz.c	2026-12-27 16:30:06.125061383 +0000
++++ b/drivers/misc/samsung-gw9558-tz.c
+@@ -0,0 +1,377 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Goodix GW9558 under-display fingerprint sensor, TrustZone-owned SPI.
@@ -415,8 +415,8 @@ Subject: [PATCH] misc: add samsung-gw9558-tz and gts7xl-qsee fingerprint drivers
 +MODULE_DESCRIPTION("Goodix GW9558 power and clock control for a TrustZone-owned sensor");
 +MODULE_LICENSE("GPL");
 --- /dev/null
-+++ b/drivers/misc/gts7xl-qsee.c	2026-12-27 15:42:36.438439166 +0000
-+++ b/drivers/misc/gts7xl-qsee.c	2026-12-27 16:30:06.125413988 +0000
++++ b/drivers/misc/gts7xl-qsee.c
+@@ -0,0 +1,341 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Legacy QSEECOM app commands for the Galaxy Tab S7+ fingerprint stack.
