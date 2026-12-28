@@ -26,9 +26,11 @@ def dp_connected():
 def focus_is_dsi():
     try:
         val = open(FOCUS_FILE).read().strip()
+        if not val or val == "NONE":
+            return True
         return "DSI" in val
     except OSError:
-        return False
+        return True
 
 def classify_input(sys_ev):
     try:
@@ -37,10 +39,15 @@ def classify_input(sys_ev):
             return None
         if name in ("STM FTS Touchscreen", "Wacom W90xx Pen"):
             return "dsi_direct"
+        rel_path = os.path.join(sys_ev, "device/capabilities/rel")
+        if os.path.exists(rel_path):
+            rel_words = [int(w, 16) for w in open(rel_path).read().strip().split()]
+            if any(rel_words):
+                return "pointer_or_key"
         key_caps = open(os.path.join(sys_ev, "device/capabilities/key")).read().strip()
         words = [int(w, 16) for w in key_caps.split()]
         if len(words) >= 2 and any(words):
-            return "keyboard"
+            return "pointer_or_key"
     except OSError:
         pass
     return None
@@ -150,7 +157,7 @@ class AmoledBlankOverlay:
                     continue
                 if kind == "dsi_direct":
                     self.last_dsi_activity = time.monotonic()
-                elif kind == "keyboard" and dsi_focused:
+                elif kind == "pointer_or_key" and dsi_focused:
                     self.last_dsi_activity = time.monotonic()
         for dev in dead:
             try:
