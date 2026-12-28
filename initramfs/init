@@ -26,6 +26,11 @@ ip addr add 172.16.42.1/24 dev usb0 2>/dev/null; ip link set usb0 up 2>/dev/null
 # Only the charging screen runs; userdata stays untouched. Holding power reboots
 # into the system, unplugging powers off.
 if tr '\0' ' ' < /proc/device-tree/chosen/bootargs 2>/dev/null | grep -q 'androidboot.mode=charger'; then
+	mkdir -p /run /mnt/r
+	if [ -b /dev/sda36 ] && mount -o ro /dev/sda36 /mnt/r 2>/dev/null; then
+		[ -r /mnt/r/etc/gts7xl-charge-limit.conf ] && cat /mnt/r/etc/gts7xl-charge-limit.conf > /run/charge-limit
+		umount /mnt/r 2>/dev/null
+	fi
 	echo "gts7xlwifi: charger mode" > /dev/kmsg
 	for m in qcom-vadc-common qcom_spmi_adc5 qcom-spmi-adc5 thermal_generic_adc thermal-generic-adc pca9468_charger; do
 		[ -e /mods/$m.ko ] && insmod /mods/$m.ko 2>/dev/null

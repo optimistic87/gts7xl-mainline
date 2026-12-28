@@ -1428,7 +1428,10 @@ static void draw_charger(int pct, const char *status, long ma, long mv, double b
 static int charger(void)
 {
 	char status[32];
-	int offline = 0, cur = -1, pressed = 0;
+	int offline = 0, cur = -1, pressed = 0, cap_hold = 0;
+	int cap_lim = (int)read_long("/run/charge-limit", 80);
+	if (cap_lim < 50) cap_lim = 50;
+	if (cap_lim > 100) cap_lim = 100;
 	double lit_until, press_at = 0, last_log = 0;
 
 	open_fb();
@@ -1446,6 +1449,16 @@ static int charger(void)
 
 		/* Charge current: down at once, up in steps (the charger has no off switch) */
 		int want = charge_limit(bt, ct, vin >= 9000 ? 2650 : 900);
+		if (cap_lim >= 100) {
+			cap_hold = 0;
+		} else if (cap_hold) {
+			if (pct <= (cap_lim - 5 > 20 ? cap_lim - 5 : 20))
+				cap_hold = 0;
+		} else if (pct >= cap_lim) {
+			cap_hold = 1;
+		}
+		if (cap_hold)
+			want = 0;
 		int next = cur < 0 || want < cur ? want : (want < cur + 100 ? want : cur + 100);
 		if (online && next != cur) {
 			write_long(CHG "constant_charge_current", (next < 100 ? 100 : next) * 1000L);
@@ -1472,7 +1485,10 @@ static int charger(void)
 
 		if (now_s() < lit_until) {
 			screen(1);
-			draw_charger(pct, status, ma, mv, bt, dc, thermal_stopped ? "Too hot, charging paused" : NULL);
+			char lim_note[48];
+			snprintf(lim_note, sizeof(lim_note), "Charge limit reached (%d%%)", cap_lim);
+			const char *note = thermal_stopped ? "Too hot, charging paused" : (cap_hold ? lim_note : NULL);
+			draw_charger(pct, status, ma, mv, bt, dc, note);
 		} else {
 			screen(0);
 		}
