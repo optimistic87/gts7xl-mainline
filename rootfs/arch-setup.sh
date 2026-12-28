@@ -196,7 +196,10 @@ if [ -f /tmp/linux-gts7xl.pkg.tar.gz ]; then
 	GTS7XL_NO_BOOT_WRITE=1 pacman -U --noconfirm /tmp/linux-gts7xl.pkg.tar.gz
 	rm -f /tmp/linux-gts7xl.pkg.tar.gz
 fi
-for k in /usr/lib/modules/*/; do depmod -a "$(basename "$k")"; done
+for k in /usr/lib/modules/*/; do
+	printf "kernel/drivers/misc/gts7xl-qsee.ko\nkernel/drivers/misc/samsung-gw9558-tz.ko\n" >> "$k/modules.builtin"
+	depmod -a "$(basename "$k")"
+done
 # Snapshots on btrfs: one before and after each pacman run (snap-pac), the last
 # 10 kept; rescue mode (Vol Up at power on) rolls back to any of them
 if [ "$(findmnt -no FSTYPE / 2>/dev/null)" = btrfs ]; then

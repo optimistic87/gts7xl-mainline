@@ -1,2 +1,7 @@
 [org/gnome/shell]
-enabled-extensions=['spen-indicator@gts7xl', 'dash-to-panel@https://github.com', 'flashlight@gts7xl', 'dim@gts7xl', 'usb-mode@gts7xl', 'charge-limit@gts7xl', 'fpspot@gts7xl', 'dsi-activity@gts7xl']
+disable-extension-version-validation=true
+enabled-extensions=['spen-indicator@gts7xl', 'spen-ptr@gts7xl', 'dash-to-panel@https://github.com', 'flashlight@gts7xl', 'dim@gts7xl', 'usb-mode@gts7xl', 'charge-limit@gts7xl', 'fpspot@gts7xl', 'dsi-activity@gts7xl']
+
+[org/gnome/desktop/peripherals/touchpad]
+send-events='enabled'
+tap-to-click=true
