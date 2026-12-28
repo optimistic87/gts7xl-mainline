@@ -77,10 +77,7 @@ export default class PixelShiftExtension extends Extension {
             can_focus: false,
             visible: false,
         });
-        Main.layoutManager.addChrome(this._overlay, {
-            affectsInputRegion: false,
-            trackFullscreen: false,
-        });
+        Main.layoutManager.uiGroup.add_child(this._overlay);
 
         this._indicator = new PixelShiftIndicator(this);
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
@@ -170,7 +167,7 @@ export default class PixelShiftExtension extends Extension {
             this._indicator = null;
         }
         if (this._overlay) {
-            Main.layoutManager.removeChrome(this._overlay);
+            Main.layoutManager.uiGroup.remove_child(this._overlay);
             this._overlay.destroy();
             this._overlay = null;
         }
