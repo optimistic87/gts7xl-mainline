@@ -532,10 +532,11 @@ Subject: [PATCH] misc: add samsung-gw9558-tz and gts7xl-qsee fingerprint drivers
 +			return -EINVAL;
 +		guard(mutex)(&lock);
 +		if (region_va) {
-+			phys_addr_t pa = region_pa + region_next;
++			phys_addr_t pa;
 +
 +			if (region_next + l.img_len > REGION_SB_OFF)
-+				return -E2BIG;
++				region_next = 0;
++			pa = region_pa + region_next;
 +			pr_info("gts7xl-qsee: load %u bytes (mdt %u) at %pa, bridged region\n",
 +				l.img_len, l.mdt_len, &pa);
 +			if (copy_from_user(region_va + region_next, u64_to_user_ptr(l.image), l.img_len))
