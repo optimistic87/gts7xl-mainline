@@ -35,7 +35,7 @@ tearcheck) is restored before DSC flush (preventing DSC snow on s6tuum3).
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 150;
++	wait_info.timeout_ms = 500;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_PINGPONG],
@@ -57,7 +57,7 @@ tearcheck) is restored before DSC flush (preventing DSC snow on s6tuum3).
  	wait_info.wq = &phys_enc->pending_kickoff_wq;
  	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
 -	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
-+	wait_info.timeout_ms = 150;
++	wait_info.timeout_ms = 500;
  
  	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
  			phys_enc->irq[INTR_IDX_CTL_START],

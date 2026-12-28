@@ -73,7 +73,8 @@ index acf3e46fd0df..2e67d9cf6902 100644
 -		return ret;
 +		goto err_octa;
 +	/* Stock qcom,supply-post-on-sleep for vddlcd (octa-vdd) */
- 	msleep(10);
+-	msleep(10);
++	msleep(35);
  
  	/* Commands can't reach a panel held in reset, and it is already dark */
 @@ -221,10 +228,16 @@ static int s6tuum3_prepare(struct drm_panel *panel)
