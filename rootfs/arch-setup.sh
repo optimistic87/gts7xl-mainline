@@ -34,7 +34,7 @@ grep -q '^\[gts7xl\]' /etc/pacman.conf || cat >> /etc/pacman.conf <<'CONF'
 SigLevel = Optional TrustAll
 Server = https://github.com/JeyKul/gts7xl-mainline/releases/download/modules
 CONF
-pacman -Syu --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
+pacman -Syu --disable-download-timeout --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
 pacman -S --noconfirm --needed gts7xl-fingerprint libfprint-gts7xl fprintd-gts7xl
 flatpak remote-add --if-not-exists flathub https://flathub.org || true
 
