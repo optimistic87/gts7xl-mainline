@@ -1,0 +1,6 @@
+{
+  "uuid": "pixelshift@gts7xl",
+  "name": "GTS7XL AMOLED Pixel Shift",
+  "description": "Click-through physical pixel grid burn-in protection for the Galaxy Tab S7+ AMOLED panel",
+  "shell-version": ["45", "46", "47", "48", "49", "50"]
+}
