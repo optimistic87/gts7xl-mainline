@@ -30,14 +30,6 @@ tearcheck) is restored before DSC flush (preventing DSC snow on s6tuum3).
  	}
  
  	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
-@@ -224,7 +221,7 @@
- 
- 	wait_info.wq = &phys_enc->pending_kickoff_wq;
- 	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
- 
- 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
- 			phys_enc->irq[INTR_IDX_PINGPONG],
 @@ -439,6 +436,12 @@
  	dpu_encoder_phys_cmd_tearcheck_config(phys_enc);
  }
@@ -51,14 +43,6 @@ tearcheck) is restored before DSC flush (preventing DSC snow on s6tuum3).
  static bool dpu_encoder_phys_cmd_needs_single_flush(
  		struct dpu_encoder_phys *phys_enc)
  {
-@@ -650,7 +653,7 @@
- 
- 	wait_info.wq = &phys_enc->pending_kickoff_wq;
- 	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
- 
- 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
- 			phys_enc->irq[INTR_IDX_CTL_START],
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:45.221015414 +0000
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:47.288102537 +0000
 @@ -2095,6 +2095,7 @@
