@@ -51,7 +51,6 @@ def set_light(closed):
 
 
 def set_touch(closed):
-    set_light(closed)
     d, _ = find(TOUCH)
     if not d:
         return

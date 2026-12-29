@@ -1,0 +1,11 @@
+[Unit]
+Description=Extract Galaxy Tab S7+ fingerprint HAL on first boot
+After=gts7xl-firstboot.service local-fs.target
+ConditionPathExists=!/var/lib/gts7xl-fp/root/fp-hal
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gts7xl-stock-blobs
+
+[Install]
+WantedBy=multi-user.target
