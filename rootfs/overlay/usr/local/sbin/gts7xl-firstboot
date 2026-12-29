@@ -195,4 +195,3 @@ def main():
 if __name__=='__main__':
     sys.exit(main())
 
-[ -x /usr/local/sbin/gts7xl-stock-blobs ] && /usr/local/sbin/gts7xl-stock-blobs >/dev/null 2>&1 || true
