@@ -1,12 +1,12 @@
 [Unit]
-Description=Pure-black AMOLED Wayland overlay on DSI-1 when touch/pen is idle while DP-1 is connected
+Description=Blank built-in AMOLED overlay after 60s inactivity when external DP is connected
+PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-Type=simple
 ExecStart=/usr/local/bin/gts7xl-dp-idle-blank
-Restart=always
-RestartSec=2
+Restart=on-failure
+RestartSec=3
 
 [Install]
 WantedBy=graphical-session.target

@@ -220,3 +220,4 @@ rm -rf /usr/lib/firmware/amdgpu /usr/lib/firmware/radeon /usr/lib/firmware/nvidi
        /usr/lib/firmware/intel /usr/lib/firmware/iwlwifi* /usr/lib/firmware/mellanox \
        /usr/lib/firmware/marvell /usr/lib/firmware/qlogic /usr/lib/firmware/netronome \
        /usr/lib/firmware/liquidio /usr/lib/firmware/bnx2* /usr/lib/firmware/cxgb*
+install -d -m 755 -o user -g user /var/lib/gts7xl-audio
