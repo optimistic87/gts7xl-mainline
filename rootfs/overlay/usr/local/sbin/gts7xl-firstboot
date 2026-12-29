@@ -195,6 +195,4 @@ def main():
 if __name__=='__main__':
     sys.exit(main())
 
-import os as _os
-if _os.path.exists('/usr/local/sbin/gts7xl-stock-blobs'):
-    _os.system('/usr/local/sbin/gts7xl-stock-blobs >/dev/null 2>&1 || true')
+[ -x /usr/local/sbin/gts7xl-stock-blobs ] && /usr/local/sbin/gts7xl-stock-blobs >/dev/null 2>&1 || true
