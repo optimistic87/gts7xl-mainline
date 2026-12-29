@@ -1,0 +1,6 @@
+{
+  "uuid": "lid-dock@gts7xl",
+  "name": "GTS7XL Docked Lid Action",
+  "description": "Quick Settings toggle for lid close behavior when external display/hub is connected",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51", "52"]
+}

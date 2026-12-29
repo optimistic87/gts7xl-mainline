@@ -1,0 +1,13 @@
+#!/bin/sh
+CONF="/etc/systemd/logind.conf.d/power.conf"
+case "$1" in
+  suspend|ignore) ;;
+  *) echo "Usage: gts7xl-lid-dock-set [suspend|ignore]" >&2; exit 1 ;;
+esac
+mkdir -p /etc/systemd/logind.conf.d
+if [ -f "$CONF" ] && grep -q '^HandleLidSwitchDocked=' "$CONF"; then
+  sed -i "s/^HandleLidSwitchDocked=.*/HandleLidSwitchDocked=$1/" "$CONF"
+else
+  printf "HandleLidSwitchDocked=%s\n" "$1" >> "$CONF"
+fi
+systemctl reload systemd-logind
