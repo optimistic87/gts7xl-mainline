@@ -36,6 +36,11 @@ Server = https://github.com/JeyKul/gts7xl-mainline/releases/download/modules
 CONF
 pacman -Syu --disable-download-timeout --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
 pacman -S --noconfirm --needed gts7xl-fingerprint libfprint-gts7xl fprintd-gts7xl
+UNIC_URL=$(curl -fsSL https://github.com 2>/dev/null | grep -oE 'https://[^"]+aarch64\.pkg\.tar\.zst' | head -n1 || true)
+if [ -n "$UNIC_URL" ]; then
+	curl -fsSL "$UNIC_URL" -o /tmp/uniclipboard.pkg.tar.zst && pacman -U --noconfirm /tmp/uniclipboard.pkg.tar.zst || true
+	rm -f /tmp/uniclipboard.pkg.tar.zst
+fi
 flatpak remote-add --if-not-exists flathub https://flathub.org || true
 
 # Sensor DSP client, see sensord/ in the project. gcc only for the build.
