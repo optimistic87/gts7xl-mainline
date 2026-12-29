@@ -1,55 +1,21 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: restore CMD INTF+DSC+tearcheck config after CTL reset
+Subject: [PATCH] drm/msm/dpu: avoid CTL_SW_RESET on CMD+DSC encoder to prevent DSC ripple
 
-Keep CTL_SW_RESET recovery when PP_DONE times out so pingpong never stays
-wedged, and immediately re-run _dpu_encoder_phys_cmd_pingpong_config() after
-dpu_encoder_helper_hw_reset() so setup_intf_cfg (including intf_cfg.dsc and
-tearcheck) is restored before DSC flush (preventing DSC snow on s6tuum3).
+Resetting CTL on a command-mode DSC encoder (s6tuum3) detaches DSC_0 from
+INTF_1 and causes perpetual ctl_start timeouts and DSC snow until full CRTC
+disable/enable. Skip dpu_encoder_helper_hw_reset() for INTF_MODE_CMD while
+still completing frame_done_timeout cleanly so Mutter never stalls.
 
 ---
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h	2026-12-27 14:59:47.249025021 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h	2026-12-27 14:59:47.287730920 +0000
-@@ -282,6 +282,8 @@
- struct dpu_encoder_phys *dpu_encoder_phys_vid_init(struct drm_device *dev,
- 		struct dpu_enc_phys_init_params *p);
- 
-+void dpu_encoder_phys_cmd_reconfig_after_reset(struct dpu_encoder_phys *phys_enc);
-+
- struct dpu_encoder_phys *dpu_encoder_phys_cmd_init(struct drm_device *dev,
- 		struct dpu_enc_phys_init_params *p);
- 
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-27 14:59:43.426009645 +0000
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c	2026-12-27 14:59:47.287881337 +0000
-@@ -199,9 +199,6 @@
- 			  phys_enc->hw_ctl->idx - CTL_0,
- 			  cmd_enc->pp_timeout_report_cnt,
- 			  atomic_read(&phys_enc->pending_kickoff_cnt));
--		msm_disp_snapshot_state(drm_enc->dev);
--		dpu_core_irq_unregister_callback(phys_enc->dpu_kms,
--				phys_enc->irq[INTR_IDX_RDPTR]);
- 	}
- 
- 	atomic_add_unless(&phys_enc->pending_kickoff_cnt, -1, 0);
-@@ -439,6 +436,12 @@
- 	dpu_encoder_phys_cmd_tearcheck_config(phys_enc);
- }
- 
-+void dpu_encoder_phys_cmd_reconfig_after_reset(struct dpu_encoder_phys *phys_enc)
-+{
-+	if (phys_enc && phys_enc->intf_mode == INTF_MODE_CMD)
-+		_dpu_encoder_phys_cmd_pingpong_config(phys_enc);
-+}
-+
- static bool dpu_encoder_phys_cmd_needs_single_flush(
- 		struct dpu_encoder_phys *phys_enc)
- {
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:45.221015414 +0000
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:47.288102537 +0000
-@@ -2095,6 +2095,7 @@
+@@ -2094,7 +2094,8 @@
+ 	if (needs_reset) {
  		trace_dpu_enc_prepare_kickoff_reset(DRMID(drm_enc));
  		for (i = 0; i < dpu_enc->num_phys_encs; i++) {
- 			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
-+			dpu_encoder_phys_cmd_reconfig_after_reset(dpu_enc->phys_encs[i]);
+-			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
++			if (dpu_enc->phys_encs[i]->intf_mode != INTF_MODE_CMD)
++				dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
  		}
  	}
  
