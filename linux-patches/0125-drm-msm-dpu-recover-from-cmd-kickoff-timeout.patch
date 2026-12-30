@@ -1,24 +1,27 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: avoid CTL_SW_RESET on CMD+DSC encoder to prevent DSC ripple
+Subject: [PATCH] drm/msm/dpu: clear stuck pending_kickoff_cnt on CMD+DSC without CTL reset
 
 Resetting CTL on a command-mode DSC encoder (s6tuum3) detaches DSC_0 from
-INTF_1 and causes perpetual ctl_start timeouts and DSC snow until full CRTC
-disable/enable. Skip dpu_encoder_helper_hw_reset() for INTF_MODE_CMD while
-still completing frame_done_timeout cleanly so Mutter never stalls.
+INTF_1 and causes DSC snow, while skipping reset without clearing
+pending_kickoff_cnt leaves koff_cnt stuck at 1 and hangs all subsequent
+commits (-110). For INTF_MODE_CMD, clear pending_kickoff_cnt to 0 without
+issuing CTL_SW_RESET so DSC stays intact and rendering resumes immediately.
 
 ---
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:45.221015414 +0000
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c	2026-12-27 14:59:47.288102537 +0000
-@@ -2095,6 +2095,7 @@
+@@ -2095,6 +2095,9 @@
  		trace_dpu_enc_prepare_kickoff_reset(DRMID(drm_enc));
  		for (i = 0; i < dpu_enc->num_phys_encs; i++) {
 -			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
-+			if (dpu_enc->phys_encs[i]->intf_mode != INTF_MODE_CMD)
++			if (dpu_enc->phys_encs[i]->intf_mode == INTF_MODE_CMD)
++				atomic_set(&dpu_enc->phys_encs[i]->pending_kickoff_cnt, 0);
++			else
 +				dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
  		}
  	}
  
-@@ -2729,10 +2730,10 @@
+@@ -2729,10 +2732,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
  
