@@ -7,7 +7,7 @@ set -euo pipefail
 BUILD=$(realpath "$1"); ROOT=$(realpath "$2"); STRIP=${3:-strip}; CC=${CC:-gcc}
 HERE=$(dirname "$(realpath "$0")")
 ALPINE=https://dl-cdn.alpinelinux.org/alpine/v3.22
-FW=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ath11k/QCA6390/hw2.0
+FW=https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/ath11k/QCA6390/hw2.0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 rm -rf "$ROOT/s1" "$ROOT/mods" "$ROOT/lib/firmware/ath11k"

@@ -37,7 +37,7 @@ while read -r p; do
 		--exclude='.pre-*' --exclude='.post-*' --exclude='.trigger' 2>/dev/null
 done < "$T/pkgs"
 # GPU firmware from linux-firmware: Arch's packages don't provide these two here
-LFW=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom
+LFW=https://gitlab.com/kernel-firmware/linux-firmware/-/raw/main/qcom
 mkdir -p "$R/gts7xl/firmware/qcom"
 for f in a650_sqe.fw a650_gmu.bin; do curl -fsSL -A "Mozilla/5.0" -o "$R/gts7xl/firmware/qcom/$f" "$LFW/$f"; done
 install -m755 "$UI" "$R/s1ui"
