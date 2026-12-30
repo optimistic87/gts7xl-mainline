@@ -1,5 +1,19 @@
 #!/bin/sh
+DIR="/sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf"
+[ -d "$DIR" ] || exit 0
 case "$1" in
-  0|1|2) echo "$1" > /sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode ;;
-  *) exit 1 ;;
+  0|1)
+    echo "$1" > "$DIR/perf_mode"
+    ;;
+  2)
+    MAX_CLK=$(cat "$DIR/max_core_clk_rate" 2>/dev/null || echo 460000000)
+    MAX_AB=$(cat "$DIR/max_core_ab" 2>/dev/null || echo 16600000)
+    echo "$MAX_CLK" > "$DIR/fix_core_clk_rate"
+    echo "$MAX_AB" > "$DIR/fix_core_ab_vote"
+    echo "$MAX_AB" > "$DIR/fix_core_ib_vote"
+    echo 2 > "$DIR/perf_mode"
+    ;;
+  *)
+    exit 1
+    ;;
 esac
