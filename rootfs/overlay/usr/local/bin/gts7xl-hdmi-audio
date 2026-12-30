@@ -50,7 +50,7 @@ while True:
     st = read_dp()
     if st != last:
         if st == "connected":
-            set_perf(1)
+            set_perf(2)
             time.sleep(1.5)
             if read_dp() == "connected":
                 pcm = hdmi_pcm()
