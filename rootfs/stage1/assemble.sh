@@ -14,13 +14,13 @@ rm -rf "$ROOT/s1" "$ROOT/mods" "$ROOT/lib/firmware/ath11k"
 mkdir -p "$ROOT/s1" "$ROOT/mods" "$ROOT/lib/firmware/ath11k/QCA6390/hw2.0"
 
 # Alpine base
-F=$(curl -fsSL "$ALPINE/releases/aarch64/latest-releases.yaml" | grep -oE 'alpine-minirootfs-[0-9.]+-aarch64\.tar\.gz' | head -1)
-curl -fsSL -o "$T/$F" "$ALPINE/releases/aarch64/$F"
-(cd "$T" && curl -fsSL "$ALPINE/releases/aarch64/$F.sha256" | sha256sum -c - >/dev/null)
+F=$(curl -fsSL -A "Mozilla/5.0" "$ALPINE/releases/aarch64/latest-releases.yaml" | grep -oE 'alpine-minirootfs-[0-9.]+-aarch64\.tar\.gz' | head -1)
+curl -fsSL -A "Mozilla/5.0" -o "$T/$F" "$ALPINE/releases/aarch64/$F"
+(cd "$T" && curl -fsSL -A "Mozilla/5.0" "$ALPINE/releases/aarch64/$F.sha256" | sha256sum -c - >/dev/null)
 tar -xzf "$T/$F" -C "$ROOT/s1" --no-same-owner --exclude='dev/*'
 
 # Wi-Fi tools and what they depend on
-curl -fsSL "$ALPINE/main/aarch64/APKINDEX.tar.gz" | tar -xz -C "$T" APKINDEX
+curl -fsSL -A "Mozilla/5.0" "$ALPINE/main/aarch64/APKINDEX.tar.gz" | tar -xz -C "$T" APKINDEX
 python3 -I - "$T/APKINDEX" > "$T/pkgs" <<'P'
 import re,sys
 pk={};prov={};cur={}
@@ -43,7 +43,7 @@ for w in ('wpa_supplicant','iw','ca-certificates-bundle','btrfs-progs','cryptset
 for n in seen: print(f"{n}-{pk[n]['V']}.apk")
 P
 while read -r p; do
-	curl -fsSL -o "$T/$p" "$ALPINE/main/aarch64/$p"
+	curl -fsSL -A "Mozilla/5.0" -o "$T/$p" "$ALPINE/main/aarch64/$p"
 	tar -xzf "$T/$p" -C "$ROOT/s1" --no-same-owner --exclude='.SIGN*' --exclude='.PKGINFO' \
 		--exclude='.pre-*' --exclude='.post-*' --exclude='.trigger' 2>/dev/null
 done < "$T/pkgs"
@@ -61,7 +61,7 @@ install -m755 "$HERE/rescue.sh" "$ROOT/s1/rescue.sh"
 
 # Wi-Fi firmware
 for f in amss.bin board-2.bin m3.bin; do
-	curl -fsSL -o "$ROOT/lib/firmware/ath11k/QCA6390/hw2.0/$f" "$FW/$f"
+	curl -fsSL -A "Mozilla/5.0" -o "$ROOT/lib/firmware/ath11k/QCA6390/hw2.0/$f" "$FW/$f"
 done
 
 # Display (with its DP chain) and Wi-Fi modules, dependencies first

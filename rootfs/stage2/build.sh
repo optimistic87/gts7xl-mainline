@@ -5,11 +5,11 @@ UI=$(realpath "$1"); MODS=$(realpath "$2"); OUT=$(realpath -m "$3")
 HERE=$(dirname "$(realpath "$0")"); ALPINE=https://dl-cdn.alpinelinux.org/alpine/v3.22
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 R=$T/root; mkdir -p "$R/gts7xl"
-F=$(curl -fsSL "$ALPINE/releases/aarch64/latest-releases.yaml" | grep -oE 'alpine-minirootfs-[0-9.]+-aarch64\.tar\.gz' | head -1)
-curl -fsSL -o "$T/$F" "$ALPINE/releases/aarch64/$F"
-(cd "$T" && curl -fsSL "$ALPINE/releases/aarch64/$F.sha256" | sha256sum -c - >/dev/null)
+F=$(curl -fsSL -A "Mozilla/5.0" "$ALPINE/releases/aarch64/latest-releases.yaml" | grep -oE 'alpine-minirootfs-[0-9.]+-aarch64\.tar\.gz' | head -1)
+curl -fsSL -A "Mozilla/5.0" -o "$T/$F" "$ALPINE/releases/aarch64/$F"
+(cd "$T" && curl -fsSL -A "Mozilla/5.0" "$ALPINE/releases/aarch64/$F.sha256" | sha256sum -c - >/dev/null)
 tar -xzf "$T/$F" -C "$R" --no-same-owner --exclude='dev/*'
-curl -fsSL "$ALPINE/main/aarch64/APKINDEX.tar.gz" | tar -xz -C "$T" APKINDEX
+curl -fsSL -A "Mozilla/5.0" "$ALPINE/main/aarch64/APKINDEX.tar.gz" | tar -xz -C "$T" APKINDEX
 python3 -I - "$T/APKINDEX" > "$T/pkgs" <<'P'
 import re,sys
 pk={};prov={};cur={}
@@ -32,14 +32,14 @@ for w in ('curl','e2fsprogs','btrfs-progs','cryptsetup','libarchive-tools','ca-c
 for n in seen: print(f"{n}-{pk[n]['V']}.apk")
 P
 while read -r p; do
-	curl -fsSL -o "$T/$p" "$ALPINE/main/aarch64/$p"
+	curl -fsSL -A "Mozilla/5.0" -o "$T/$p" "$ALPINE/main/aarch64/$p"
 	tar -xzf "$T/$p" -C "$R" --no-same-owner --exclude='.SIGN*' --exclude='.PKGINFO' \
 		--exclude='.pre-*' --exclude='.post-*' --exclude='.trigger' 2>/dev/null
 done < "$T/pkgs"
 # GPU firmware from linux-firmware: Arch's packages don't provide these two here
 LFW=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom
 mkdir -p "$R/gts7xl/firmware/qcom"
-for f in a650_sqe.fw a650_gmu.bin; do curl -fsSL -o "$R/gts7xl/firmware/qcom/$f" "$LFW/$f"; done
+for f in a650_sqe.fw a650_gmu.bin; do curl -fsSL -A "Mozilla/5.0" -o "$R/gts7xl/firmware/qcom/$f" "$LFW/$f"; done
 install -m755 "$UI" "$R/s1ui"
 install -m755 "$HERE/install.sh" "$R/install.sh"
 cp -a "$HERE/../overlay" "$R/gts7xl/overlay"
