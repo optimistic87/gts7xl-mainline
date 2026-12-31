@@ -1,11 +1,11 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: recover CMD+DSC encoder on ctl_start and frame_done timeouts
+Subject: [PATCH] drm/msm/dpu: trigger CMD+DSC HW reset and reconfig on wait_for_idle timeout
 
-When _dpu_encoder_phys_cmd_wait_for_ctl_start() times out on a command-mode
-DSC panel, mark the phys encoder DPU_ENC_ERR_NEEDS_HW_RESET so the next
-kickoff resets CTL and re-runs split_config + pingpong_config + tearcheck
-before dpu_encoder_prep_dsc(), preventing perpetual -EINVAL stalls and
-DSC snow.
+When _dpu_encoder_phys_cmd_wait_for_idle() fails with -ETIMEDOUT in
+dpu_encoder_phys_cmd_prepare_for_kickoff(), mark the phys encoder
+DPU_ENC_ERR_NEEDS_HW_RESET so dpu_encoder_prepare_for_kickoff() immediately
+resets CTL and re-runs split_config + pingpong_config + DSC setup on the
+same kickoff instead of leaving enc35 stalled.
 
 ---
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
@@ -67,7 +67,15 @@ index 45079ee59..58a8b1107 100644
  static bool dpu_encoder_phys_cmd_needs_single_flush(
  		struct dpu_encoder_phys *phys_enc)
  {
-@@ -658,6 +667,8 @@ static int _dpu_encoder_phys_cmd_wait_for_ctl_start(
+@@ -600,6 +609,7 @@ static void dpu_encoder_phys_cmd_prepare_for_kickoff(
+ 	if (ret) {
+ 		/* force pending_kickoff_cnt 0 to discard failed kickoff */
+ 		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
++		phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
+ 		DRM_ERROR("failed wait_for_idle: id:%u ret:%d pp:%d\n",
+ 			  DRMID(phys_enc->parent), ret,
+ 			  phys_enc->hw_pp->idx - PINGPONG_0);
+@@ -658,6 +668,8 @@ static int _dpu_encoder_phys_cmd_wait_for_ctl_start(
  			&wait_info);
  	if (ret == -ETIMEDOUT) {
  		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
