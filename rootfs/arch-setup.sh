@@ -86,6 +86,7 @@ SOURCES=$(echo "$XKB" | tr ',' '\n' | sed "s/.*/('xkb', '&')/" | paste -sd, -)
 printf "[org/gnome/desktop/input-sources]\nsources=[%s]\n" "$SOURCES" > /etc/dconf/db/local.d/00-gts7xl-keyboard
 systemctl disable systemd-networkd sshd 2>/dev/null || true
 systemctl mask alsa-restore alsa-state
+systemctl --global enable gts7xl-dp-session.service
 systemctl enable gts7xl-dpu-perf-boot.service
 # /etc/resolv.conf points at systemd-resolved, and NetworkManager feeds it
 systemctl enable systemd-resolved

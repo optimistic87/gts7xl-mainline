@@ -1,0 +1,7 @@
+#!/bin/sh
+if gdctl show 2>/dev/null | grep -q "Monitor DP-1"; then
+  sudo -n /usr/local/sbin/gts7xl-dpu-perf 2
+  gdctl set -L -s 1 -x 0 -y 0 -M DP-1 -m 2560x1440@59.951 -L -p -s 2 -x 580 -y 1440 -M DSI-1 -m 2800x1752@60.000
+else
+  sudo -n /usr/local/sbin/gts7xl-dpu-perf 0
+fi

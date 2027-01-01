@@ -1,0 +1,12 @@
+#!/bin/sh
+case "$1" in
+  post)
+    (
+      sleep 2
+      UID_NUM=1000
+      export XDG_RUNTIME_DIR="/run/user/$UID_NUM"
+      export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+      [ -S "$XDG_RUNTIME_DIR/bus" ] && setpriv --reuid=$UID_NUM --regid=$UID_NUM --init-groups /usr/local/bin/gts7xl-dual-display
+    ) >/dev/null 2>&1 &
+    ;;
+esac

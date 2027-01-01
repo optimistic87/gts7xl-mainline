@@ -1,0 +1,10 @@
+[Unit]
+Description=Enable DP-1 external monitor with DPU perf_mode=2 after session start
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'sleep 2; /usr/local/bin/gts7xl-dual-display'
+
+[Install]
+WantedBy=graphical-session.target
