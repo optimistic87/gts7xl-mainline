@@ -1,9 +1,11 @@
 #!/bin/sh
 DIR="/sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf"
+GPU="/sys/class/devfreq/3d00000.gpu"
 [ -d "$DIR" ] || exit 0
 case "$1" in
   0|1)
     echo "$1" > "$DIR/perf_mode"
+    [ -w "$GPU/min_freq" ] && echo 305000000 > "$GPU/min_freq" 2>/dev/null || true
     ;;
   2)
     MAX_CLK=$(cat "$DIR/max_core_clk_rate" 2>/dev/null || echo 460000000)
@@ -12,6 +14,7 @@ case "$1" in
     echo "$MAX_AB" > "$DIR/fix_core_ab_vote"
     echo "$MAX_AB" > "$DIR/fix_core_ib_vote"
     echo 2 > "$DIR/perf_mode"
+    [ -w "$GPU/min_freq" ] && echo 490000000 > "$GPU/min_freq" 2>/dev/null || true
     ;;
   *)
     exit 1
