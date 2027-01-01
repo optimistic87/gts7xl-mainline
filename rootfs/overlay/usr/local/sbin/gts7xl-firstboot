@@ -126,6 +126,7 @@ def vendor():
                 src=m+'/firmware/cirrus/cs35l41-dsp1-spk-prot'
             for e in ('.wmfw','.bin'):
                 copy(need(src+e),DEST+'/cirrus/cs35l41-dsp1-spk-prot'+e)
+            os.symlink('cs35l41-dsp1-spk-prot.wmfw',DEST+'/cirrus/cs35l41-DSP1-spk-prot.wmfw')
     finally:
         run('losetup','--detach',dev)
 

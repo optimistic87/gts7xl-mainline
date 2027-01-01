@@ -1,26 +1,18 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: trigger CMD+DSC HW reset and reconfig on wait_for_idle timeout
+Subject: [PATCH] drm/msm/dpu: avoid CTL_SW_RESET DSC desync and raise CMD kickoff timeout
 
-When _dpu_encoder_phys_cmd_wait_for_idle() fails with -ETIMEDOUT in
-dpu_encoder_phys_cmd_prepare_for_kickoff(), mark the phys encoder
-DPU_ENC_ERR_NEEDS_HW_RESET so dpu_encoder_prepare_for_kickoff() immediately
-resets CTL and re-runs split_config + pingpong_config + DSC setup on the
-same kickoff instead of leaving enc35 stalled.
+On S6TUUM3 (2-slice DSC command mode panel), triggering CTL_SW_RESET
+mid-stream desynchronizes the panel's internal DSC framing (causing snow)
+and wedges drm_atomic_helper_suspend. Increase KICKOFF_TIMEOUT_MS from 90
+to 250 ms for dual-CRTC commits and clear frame_busy_mask without resetting
+CTL on CMD+DSC encoders.
 
 ---
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index 1f20695f8..e4896fde5 100644
+index 1f20695f8..87a90a21c 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -2095,6 +2095,7 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
- 		trace_dpu_enc_prepare_kickoff_reset(DRMID(drm_enc));
- 		for (i = 0; i < dpu_enc->num_phys_encs; i++) {
- 			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
-+			dpu_encoder_phys_cmd_reconfig_after_reset(dpu_enc->phys_encs[i]);
- 		}
- 	}
- 
-@@ -2729,10 +2730,10 @@ static void dpu_encoder_frame_done_timeout(struct timer_list *t)
+@@ -2729,10 +2729,10 @@ static void dpu_encoder_frame_done_timeout(struct timer_list *t)
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
  
@@ -35,52 +27,15 @@ index 1f20695f8..e4896fde5 100644
  	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
  }
 diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-index 61b22d949..0cdcd3090 100644
+index 61b22d949..9f43d2c11 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-@@ -282,6 +282,8 @@ struct dpu_encoder_wait_info {
- struct dpu_encoder_phys *dpu_encoder_phys_vid_init(struct drm_device *dev,
- 		struct dpu_enc_phys_init_params *p);
+@@ -20,7 +20,7 @@
+ #define DPU_ENCODER_NAME_MAX	16
  
-+void dpu_encoder_phys_cmd_reconfig_after_reset(struct dpu_encoder_phys *phys_enc);
-+
- struct dpu_encoder_phys *dpu_encoder_phys_cmd_init(struct drm_device *dev,
- 		struct dpu_enc_phys_init_params *p);
+ /* wait for at most 2 vsync for lowest refresh rate (24hz) */
+-#define KICKOFF_TIMEOUT_MS		90
++#define KICKOFF_TIMEOUT_MS		250
  
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-index 45079ee59..58a8b1107 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
-@@ -439,6 +439,15 @@ static void _dpu_encoder_phys_cmd_pingpong_config(
- 	dpu_encoder_phys_cmd_tearcheck_config(phys_enc);
- }
- 
-+void dpu_encoder_phys_cmd_reconfig_after_reset(struct dpu_encoder_phys *phys_enc)
-+{
-+	if (!phys_enc || phys_enc->intf_mode != INTF_MODE_CMD || !phys_enc->hw_pp)
-+		return;
-+	dpu_encoder_helper_split_config(phys_enc, phys_enc->hw_intf->idx);
-+	_dpu_encoder_phys_cmd_pingpong_config(phys_enc);
-+	phys_enc->enable_state = DPU_ENC_ENABLED;
-+}
-+
- static bool dpu_encoder_phys_cmd_needs_single_flush(
- 		struct dpu_encoder_phys *phys_enc)
- {
-@@ -600,6 +609,7 @@ static void dpu_encoder_phys_cmd_prepare_for_kickoff(
- 	if (ret) {
- 		/* force pending_kickoff_cnt 0 to discard failed kickoff */
- 		atomic_set(&phys_enc->pending_kickoff_cnt, 0);
-+		phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
- 		DRM_ERROR("failed wait_for_idle: id:%u ret:%d pp:%d\n",
- 			  DRMID(phys_enc->parent), ret,
- 			  phys_enc->hw_pp->idx - PINGPONG_0);
-@@ -658,6 +668,8 @@ static int _dpu_encoder_phys_cmd_wait_for_ctl_start(
- 			&wait_info);
- 	if (ret == -ETIMEDOUT) {
- 		DPU_ERROR_CMDENC(cmd_enc, "ctl start interrupt wait failed\n");
-+		atomic_set(&phys_enc->pending_ctlstart_cnt, 0);
-+		phys_enc->enable_state = DPU_ENC_ERR_NEEDS_HW_RESET;
- 		ret = -EINVAL;
- 	} else if (!ret)
- 		ret = 0;
+ /**
+  * enum dpu_enc_bld_states - states of the binder between DPU encoder and phys

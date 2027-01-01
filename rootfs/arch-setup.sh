@@ -34,6 +34,7 @@ grep -q '^\[gts7xl\]' /etc/pacman.conf || cat >> /etc/pacman.conf <<'CONF'
 SigLevel = Optional TrustAll
 Server = https://github.com/JeyKul/gts7xl-mainline/releases/download/modules
 CONF
+sed -i 's|^#\?NoExtract *=.*|NoExtract = usr/lib/firmware/cirrus/cs35l41-dsp1-spk-prot.*|' /etc/pacman.conf
 pacman -Syu --disable-download-timeout --noconfirm --needed --overwrite '/etc/dconf/*' $BASE $PKGS
 pacman -S --noconfirm --needed gts7xl-fingerprint libfprint-gts7xl fprintd-gts7xl
 UNIC_URL=$(curl -fsSL https://github.com 2>/dev/null | grep -oE 'https://[^"]+aarch64\.pkg\.tar\.zst' | head -n1 || true)
