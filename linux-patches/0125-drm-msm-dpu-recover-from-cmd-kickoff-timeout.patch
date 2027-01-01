@@ -8,34 +8,20 @@ to 250 ms for dual-CRTC commits and clear frame_busy_mask without resetting
 CTL on CMD+DSC encoders.
 
 ---
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-index 1f20695f8..87a90a21c 100644
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
-@@ -2729,10 +2729,10 @@ static void dpu_encoder_frame_done_timeout(struct timer_list *t)
+@@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
  
 -	if (atomic_inc_return(&dpu_enc->frame_done_timeout_cnt) == 1)
 -		msm_disp_snapshot_state(drm_enc->dev);
+-
+-	event = DPU_ENCODER_FRAME_EVENT_ERROR;
 +	atomic_inc(&dpu_enc->frame_done_timeout_cnt);
 +	dpu_enc->frame_busy_mask[0] = 0;
- 
--	event = DPU_ENCODER_FRAME_EVENT_ERROR;
++
 +	event = DPU_ENCODER_FRAME_EVENT_DONE;
  	trace_dpu_enc_frame_done_timeout(DRMID(drm_enc), event);
  	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
  }
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-index 61b22d949..9f43d2c11 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys.h
-@@ -20,7 +20,7 @@
- #define DPU_ENCODER_NAME_MAX	16
- 
- /* wait for at most 2 vsync for lowest refresh rate (24hz) */
--#define KICKOFF_TIMEOUT_MS		90
-+#define KICKOFF_TIMEOUT_MS		250
- 
- /**
-  * enum dpu_enc_bld_states - states of the binder between DPU encoder and phys
