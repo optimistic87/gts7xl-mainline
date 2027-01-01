@@ -1,11 +1,10 @@
 [Unit]
-Description=Enable DPU perf_mode=2 before display-manager when DP-1 is already connected at boot
-After=sys-kernel-debug.mount systemd-udev-settle.service
-Before=display-manager.service
+Description=Enable DPU perf_mode=2 after display-manager when DP-1 is already connected at boot
+After=sys-kernel-debug.mount display-manager.service
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'grep -qx connected /sys/class/drm/card2-DP-1/status 2>/dev/null && /usr/local/sbin/gts7xl-dpu-perf 2 || true'
+ExecStart=/bin/sh -c 'sleep 2; grep -qx connected /sys/class/drm/card2-DP-1/status 2>/dev/null && /usr/local/sbin/gts7xl-dpu-perf 2 || true'
 
 [Install]
 WantedBy=multi-user.target

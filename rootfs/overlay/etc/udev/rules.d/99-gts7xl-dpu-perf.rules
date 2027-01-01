@@ -1,1 +1,1 @@
-SUBSYSTEM=="drm", ACTION=="add|change", RUN+="/bin/sh -c 'grep -qx connected /sys/class/drm/card2-DP-1/status 2>/dev/null && /usr/local/sbin/gts7xl-dpu-perf 2 || /usr/local/sbin/gts7xl-dpu-perf 0'"
+SUBSYSTEM=="drm", ACTION=="change", RUN+="/bin/sh -c '(grep -qx connected /sys/class/drm/card2-DP-1/status 2>/dev/null && /usr/local/sbin/gts7xl-dpu-perf 2 || /usr/local/sbin/gts7xl-dpu-perf 0) >/dev/null 2>&1 &'"

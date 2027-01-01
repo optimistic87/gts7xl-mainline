@@ -20,6 +20,7 @@ for a in FL FR RL RR; do
     amixer -q -c 0 cset name="$a PCM Source" DSP
 done
 amixer -q -c 0 cset name="PRIMARY_TDM_RX_0 Audio Mixer MultiMedia1" 1
+amixer -q -c 0 cset name="TERT_TDM_RX_0 Audio Mixer MultiMedia1" 1
 amixer -q -c 0 cset name="DISPLAY_PORT_RX Audio Mixer MultiMedia3" 1
 
 amixer -q -c 0 cset name="VA DEC0 MUX" VA_DMIC
@@ -57,11 +58,11 @@ pa set-sink-volume speakers 75%
 # pa set-default-sink limited
 want sources mic module-alsa-source device=hw:0,1 source_name=mic source_properties="device.description=Microphone priority.session=100 priority.driver=100" rate=48000 format=s16le channels=1
 
-pactl list sink-inputs | awk '
+pa list sink-inputs | awk '
   /^Sink Input #/ { id = substr($3, 2) }
   /node\.name = "output\.filter-chain/ { print id }
 ' | while read -r id; do
-  [ -n "$id" ] && pactl move-sink-input "$id" speakers 2>/dev/null
+  [ -n "$id" ] && pa move-sink-input "$id" speakers 2>/dev/null
 done
 
 SAVED_VOL=$(cat /var/lib/gts7xl-audio/speakers-volume 2>/dev/null | tr -cd '0-9')
