@@ -1,0 +1,12 @@
+[Unit]
+Description=Defer DP-1 until user graphical session starts
+After=sys-kernel-debug.mount systemd-udev-settle.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for s in /sys/class/drm/card*-DP-1/status; do [ -f "$s" ] && grep -qx connected "$s" && echo off > "$s" || true; done'
+
+[Install]
+WantedBy=multi-user.target
