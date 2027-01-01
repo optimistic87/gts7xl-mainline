@@ -1,15 +1,25 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: raise CMD wait_for_idle/ctl_start timeout to 500ms to prevent mid-frame DSC collision
+Subject: [PATCH] drm/msm/dpu: raise CMD kickoff and frame_done timeouts to 500ms to prevent mid-frame DSC collision
 
 When dual displays (CMD+DSC DSI-1 and Video DP-1) are active, asynchronous
-vblank jitter can delay PP_DONE past the 90ms KICKOFF_TIMEOUT_MS. Aborting
-wait_for_idle at 90ms zeroes pending_kickoff_cnt while PP_0 is still
-transmitting, firing CTL_START mid-frame and corrupting S6TUUM3 DSC framing
-into snow. Wait up to 500ms for in-flight CMD frames to finish.
+vblank jitter can delay PP_DONE past 83-90ms. Aborting wait_for_idle early
+zeroes pending_kickoff_cnt while PP_0 is still transmitting, firing
+CTL_START mid-frame and corrupting S6TUUM3 DSC framing into snow. Raise
+both DPU_ENCODER_FRAME_DONE_TIMEOUT_FRAMES (to 30 = 500ms) and CMD
+wait_info.timeout_ms (to 500ms).
 
 ---
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
 +++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -61,7 +61,7 @@
+ #define IDLE_SHORT_TIMEOUT	1
+ 
+ /* timeout in frames waiting for frame done */
+-#define DPU_ENCODER_FRAME_DONE_TIMEOUT_FRAMES 5
++#define DPU_ENCODER_FRAME_DONE_TIMEOUT_FRAMES 30
+ 
+ /**
+  * enum dpu_enc_rc_events - events for resource control state machine
 @@ -2729,10 +2729,10 @@
  
  	DPU_ERROR_ENC_RATELIMITED(dpu_enc, "frame done timeout\n");
