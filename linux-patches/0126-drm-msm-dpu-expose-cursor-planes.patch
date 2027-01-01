@@ -1,0 +1,32 @@
+From: optimistic87 <optimistic87@localhost>
+Subject: [PATCH] drm/msm/dpu: expose hardware cursor planes for Mutter
+
+SM8250 DPU exposes 8 SSPPs without DPU_SSPP_CURSOR flags, causing Mutter
+to fall back to software cursor compositing and full-frame redraws on
+every pointer motion. Assign the last max_crtc_count DMA SSPPs as
+DRM_PLANE_TYPE_CURSOR and set 256x256 cursor capabilities.
+
+---
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
+@@ -839,7 +839,9 @@
+ 	for (i = 0; i < catalog->sspp_count; i++) {
+ 		enum drm_plane_type type;
+ 
+-		if ((catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR))
++		if (((catalog->sspp[i].features & BIT(DPU_SSPP_CURSOR)) ||
++		     (catalog->sspp_count >= 2 * max_crtc_count &&
++		      i >= catalog->sspp_count - max_crtc_count))
+ 			&& cursor_planes_idx < max_crtc_count)
+ 			type = DRM_PLANE_TYPE_CURSOR;
+ 		else if (primary_planes_idx < max_crtc_count)
+@@ -882,6 +884,9 @@
+ 	/* All CRTCs are compatible with all encoders */
+ 	drm_for_each_encoder(encoder, dev)
+ 		encoder->possible_crtcs = (1 << dev->mode_config.num_crtc) - 1;
++
++	dev->mode_config.cursor_width = 256;
++	dev->mode_config.cursor_height = 256;
+ 
+ 	return 0;
+ }
