@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 import subprocess, time
 
-DP_STATUS = "/sys/class/drm/card2-DP-1/status"
+import glob
+DP_STATUS = (glob.glob("/sys/class/drm/card*-DP-1/status") or ["/sys/class/drm/card1-DP-1/status"])[0]
 PERF_MODE = "/sys/kernel/debug/dri/ae01000.display-controller/debug/core_perf/perf_mode"
 
 def read_dp():
