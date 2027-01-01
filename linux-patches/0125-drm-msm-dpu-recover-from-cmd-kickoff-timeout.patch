@@ -1,11 +1,11 @@
 From: optimistic87 <optimistic87@localhost>
-Subject: [PATCH] drm/msm/dpu: avoid CTL_SW_RESET DSC desync and raise CMD kickoff timeout
+Subject: [PATCH] drm/msm/dpu: raise CMD wait_for_idle/ctl_start timeout to 500ms to prevent mid-frame DSC collision
 
-On S6TUUM3 (2-slice DSC command mode panel), triggering CTL_SW_RESET
-mid-stream desynchronizes the panel's internal DSC framing (causing snow)
-and wedges drm_atomic_helper_suspend. Increase KICKOFF_TIMEOUT_MS from 90
-to 250 ms for dual-CRTC commits and clear frame_busy_mask without resetting
-CTL on CMD+DSC encoders.
+When dual displays (CMD+DSC DSI-1 and Video DP-1) are active, asynchronous
+vblank jitter can delay PP_DONE past the 90ms KICKOFF_TIMEOUT_MS. Aborting
+wait_for_idle at 90ms zeroes pending_kickoff_cnt while PP_0 is still
+transmitting, firing CTL_START mid-frame and corrupting S6TUUM3 DSC framing
+into snow. Wait up to 500ms for in-flight CMD frames to finish.
 
 ---
 --- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
@@ -25,3 +25,23 @@ CTL on CMD+DSC encoders.
  	trace_dpu_enc_frame_done_timeout(DRMID(drm_enc), event);
  	dpu_crtc_frame_event_cb(dpu_enc->crtc, event);
  }
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
+@@ -224,7 +224,7 @@
+ 
+ 	wait_info.wq = &phys_enc->pending_kickoff_wq;
+ 	wait_info.atomic_cnt = &phys_enc->pending_kickoff_cnt;
+-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
++	wait_info.timeout_ms = 500;
+ 
+ 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
+ 			phys_enc->irq[INTR_IDX_PINGPONG],
+@@ -650,7 +650,7 @@
+ 
+ 	wait_info.wq = &phys_enc->pending_kickoff_wq;
+ 	wait_info.atomic_cnt = &phys_enc->pending_ctlstart_cnt;
+-	wait_info.timeout_ms = KICKOFF_TIMEOUT_MS;
++	wait_info.timeout_ms = 500;
+ 
+ 	ret = dpu_encoder_helper_wait_for_irq(phys_enc,
+ 			phys_enc->irq[INTR_IDX_CTL_START],
