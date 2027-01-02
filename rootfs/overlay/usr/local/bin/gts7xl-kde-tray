@@ -60,6 +60,37 @@ class PixelShiftOverlay(QWidget):
             p = QPainter(self)
             p.fillRect(self.rect(), QBrush(self._pixmap))
 
+class BlackScreenOverlay(QWidget):
+    def __init__(self):
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setCursor(Qt.CursorShape.BlankCursor)
+
+    def blank_screen(self, scr):
+        if not scr:
+            return
+        self.winId()
+        if self.windowHandle():
+            self.windowHandle().setScreen(scr)
+        self.setGeometry(scr.geometry())
+        self.showFullScreen()
+        self.raise_()
+
+    def paintEvent(self, event):
+        QPainter(self).fillRect(self.rect(), QColor("#000000"))
+
+    def mousePressEvent(self, event):
+        self.hide()
+
+    def touchEvent(self, event):
+        self.hide()
+
 def load_mode():
     for p in (CONF_PATH, "/etc/gts7xl/pixelshift.conf"):
         try:
@@ -90,7 +121,7 @@ def spawn(cmd):
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 class ControlWindow(QWidget):
-    def __init__(self, state, set_mode_cb):
+    def __init__(self, state, set_mode_cb, blank_cb):
         super().__init__()
         self.setWindowTitle("Galaxy Tab S7+ — Управление")
         self.setWindowIcon(make_tray_icon())
@@ -107,6 +138,10 @@ class ControlWindow(QWidget):
             self.grp.addButton(rb)
             row.addWidget(rb)
         lay.addLayout(row)
+
+        b_blank = QPushButton("Погасить встроенный экран (AMOLED Black)")
+        b_blank.clicked.connect(blank_cb)
+        lay.addWidget(b_blank)
 
         lay.addWidget(QLabel("<b>Батарея и зарядка</b>"))
         for title, cmd in [
@@ -141,6 +176,7 @@ def main():
     app.setQuitOnLastWindowClosed(False)
 
     overlay = PixelShiftOverlay()
+    black_ov = BlackScreenOverlay()
     state = {"mode": load_mode(), "phase": 0}
 
     def apply():
@@ -158,13 +194,19 @@ def main():
         save_mode(mode)
         apply()
 
-    win = ControlWindow(state, set_mode)
+    def blank_now():
+        scr = find_dsi_screen()
+        if scr:
+            black_ov.blank_screen(scr)
+
+    win = ControlWindow(state, set_mode, blank_now)
 
     if QSystemTrayIcon.isSystemTrayAvailable():
         tray = QSystemTrayIcon(make_tray_icon(), app)
         tray.setToolTip("Galaxy Tab S7+ — Управление")
         menu = QMenu()
         menu.addAction("Открыть панель управления...").triggered.connect(lambda: (win.show(), win.raise_(), win.activateWindow()))
+        menu.addAction("Погасить встроенный экран").triggered.connect(blank_now)
         menu.addSeparator()
         menu.addAction("Зарядка и батарея...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-charge-gui"]))
         menu.addAction("Кнопка и жесты S Pen...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-pen-actions"]))
