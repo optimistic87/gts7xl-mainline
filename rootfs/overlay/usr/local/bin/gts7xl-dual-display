@@ -1,7 +1,12 @@
 #!/bin/sh
-if gdctl show 2>/dev/null | grep -q "Monitor DP-1"; then
+if grep -qx connected /sys/class/drm/card*-DP-1/status 2>/dev/null; then
   sudo -n /usr/local/sbin/gts7xl-dpu-perf 2
-  gdctl set -L -s 1 -x 0 -y 0 -M DP-1 -m 2560x1440@59.951 -L -p -s 2 -x 580 -y 1440 -M DSI-1 -m 2800x1752@60.000
+  if command -v kscreen-doctor >/dev/null 2>&1 && pgrep -x kwin_wayland >/dev/null 2>&1; then
+    kscreen-doctor output.DP-1.enable output.DP-1.mode.2560x1440@60 output.DP-1.scale.1 output.DP-1.position.0,0 \
+                   output.DSI-1.enable output.DSI-1.mode.2800x1752@60 output.DSI-1.scale.2 output.DSI-1.position.580,1440 output.DSI-1.primary >/dev/null 2>&1 || true
+  elif command -v gdctl >/dev/null 2>&1 && gdctl show 2>/dev/null | grep -q "Monitor DP-1"; then
+    gdctl set -L -s 1 -x 0 -y 0 -M DP-1 -m 2560x1440@59.951 -L -p -s 2 -x 580 -y 1440 -M DSI-1 -m 2800x1752@60.000
+  fi
 else
   sudo -n /usr/local/sbin/gts7xl-dpu-perf 0
 fi
