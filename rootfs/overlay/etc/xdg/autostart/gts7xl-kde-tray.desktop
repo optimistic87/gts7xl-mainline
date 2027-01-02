@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=GTS7XL KDE Tray Controls
+Comment=AMOLED Pixel Shift, Charging and S Pen controls for KDE
+Exec=/usr/local/bin/gts7xl-kde-tray
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
