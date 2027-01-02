@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Galaxy Tab S7+ — Управление
+Comment=Защита AMOLED (Pixel Shift), зарядка и настройки S Pen
+Exec=/usr/local/bin/gts7xl-kde-tray --window
+Icon=video-display
+Categories=Settings;HardwareSettings;

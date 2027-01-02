@@ -2,7 +2,10 @@
 import os, re, subprocess, sys, time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QButtonGroup, QHBoxLayout, QLabel, QMenu,
+    QPushButton, QRadioButton, QSystemTrayIcon, QVBoxLayout, QWidget
+)
 
 PATTERN_DIR = "/usr/share/gts7xl/pixelshift-patterns"
 CONF_DIR = os.path.expanduser("~/.config/gts7xl")
@@ -77,8 +80,7 @@ def save_mode(mode):
 
 
 def find_dsi_screen():
-    screens = QGuiApplication.screens()
-    for s in screens:
+    for s in QGuiApplication.screens():
         g = s.geometry()
         if "DSI" in s.name() or (max(g.width(), g.height()) in (1400, 2800) and min(g.width(), g.height()) in (876, 1752)):
             return s
@@ -89,14 +91,57 @@ def spawn(cmd):
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+class ControlWindow(QWidget):
+    def __init__(self, state, set_mode_cb):
+        super().__init__()
+        self.setWindowTitle("Galaxy Tab S7+ — Управление")
+        self.setWindowIcon(make_tray_icon())
+        self.setMinimumWidth(340)
+        lay = QVBoxLayout(self)
+
+        lay.addWidget(QLabel("<b>Защита AMOLED (Pixel Shift)</b>"))
+        row = QHBoxLayout()
+        self.grp = QButtonGroup(self)
+        for m_id, label in [("off", "Выкл"), ("light", "Лёгкий (1/4)"), ("medium", "Средний (1/2)")]:
+            rb = QRadioButton(label)
+            rb.setChecked(state["mode"] == m_id)
+            rb.toggled.connect(lambda ch, m=m_id: set_mode_cb(m) if ch else None)
+            self.grp.addButton(rb)
+            row.addWidget(rb)
+        lay.addLayout(row)
+
+        lay.addWidget(QLabel("<b>Батарея и зарядка</b>"))
+        for title, cmd in [
+            ("Настройки зарядки и батареи", ["/usr/local/bin/gts7xl-charge-gui"]),
+            ("Лимит заряда (80% / 100%)", ["/usr/local/bin/gts7xl-charge-limit"]),
+        ]:
+            b = QPushButton(title)
+            b.clicked.connect(lambda _, c=cmd: spawn(c))
+            lay.addWidget(b)
+
+        lay.addWidget(QLabel("<b>Стилус S Pen</b>"))
+        for title, cmd in [
+            ("Кнопка и жесты S Pen", ["/usr/local/bin/gts7xl-pen-actions"]),
+            ("Калибровка пера", ["/usr/local/bin/gts7xl-pen-calibrate"]),
+            ("Переподключить S Pen (BLE)", ["/usr/local/bin/gts7xl-spen-reset"]),
+        ]:
+            b = QPushButton(title)
+            b.clicked.connect(lambda _, c=cmd: spawn(c))
+            lay.addWidget(b)
+
+        lay.addWidget(QLabel("<b>Устройства</b>"))
+        for title, cmd in [
+            ("Режим USB-C", ["/usr/local/bin/gts7xl-usb-gui"]),
+            ("Фонарик", ["/usr/local/bin/gts7xl-flashlight"]),
+        ]:
+            b = QPushButton(title)
+            b.clicked.connect(lambda _, c=cmd: spawn(c))
+            lay.addWidget(b)
+
+
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-
-    for _ in range(20):
-        if QSystemTrayIcon.isSystemTrayAvailable():
-            break
-        time.sleep(0.5)
 
     overlay = PixelShiftOverlay()
     state = {"mode": load_mode(), "phase": 0}
@@ -119,36 +164,23 @@ def main():
         save_mode(mode)
         apply()
 
-    tray = QSystemTrayIcon(make_tray_icon(), app)
-    tray.setToolTip("Galaxy Tab S7+ — Управление")
+    win = ControlWindow(state, set_mode)
 
-    menu = QMenu()
-    ps_menu = menu.addMenu("Защита AMOLED (Pixel Shift)")
-    grp = QActionGroup(ps_menu)
-    grp.setExclusive(True)
-    for m_id, label in [("off", "Выкл"), ("light", "Лёгкий (1/4)"), ("medium", "Средний (1/2)")]:
-        act = QAction(label, ps_menu, checkable=True)
-        act.setChecked(state["mode"] == m_id)
-        act.triggered.connect(lambda checked, m=m_id: set_mode(m))
-        grp.addAction(act)
-        ps_menu.addAction(act)
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        tray = QSystemTrayIcon(make_tray_icon(), app)
+        tray.setToolTip("Galaxy Tab S7+ — Управление")
+        menu = QMenu()
+        menu.addAction("Открыть панель управления...").triggered.connect(lambda: (win.show(), win.raise_(), win.activateWindow()))
+        menu.addSeparator()
+        menu.addAction("Зарядка и батарея...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-charge-gui"]))
+        menu.addAction("Кнопка и жесты S Pen...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-pen-actions"]))
+        menu.addAction("Режим USB-C...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-usb-gui"]))
+        tray.setContextMenu(menu)
+        tray.activated.connect(lambda r: (win.show(), win.raise_(), win.activateWindow()) if r == QSystemTrayIcon.ActivationReason.Trigger else None)
+        tray.show()
 
-    menu.addSeparator()
-    menu.addAction("Зарядка и батарея...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-charge-gui"]))
-    menu.addAction("Лимит заряда...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-charge-limit"]))
-
-    menu.addSeparator()
-    spen_menu = menu.addMenu("Стилус S Pen")
-    spen_menu.addAction("Кнопка и жесты S Pen...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-pen-actions"]))
-    spen_menu.addAction("Калибровка пера...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-pen-calibrate"]))
-    spen_menu.addAction("Переподключить S Pen (BLE)").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-spen-reset"]))
-
-    menu.addSeparator()
-    menu.addAction("Режим USB-C...").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-usb-gui"]))
-    menu.addAction("Фонарик").triggered.connect(lambda: spawn(["/usr/local/bin/gts7xl-flashlight"]))
-
-    tray.setContextMenu(menu)
-    tray.show()
+    if "--window" in sys.argv:
+        win.show()
 
     timer = QTimer(app)
     timer.timeout.connect(lambda: (state.update(phase=(state["phase"] + 1) % 4), apply()) if state["mode"] != "off" else None)
